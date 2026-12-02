@@ -18,7 +18,7 @@ interface Props {
 
 export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const { chargerFactures, factures } = useFacturationStore();
-  const { chargerClients } = useReferentielStore();
+  const { chargerClients, chargerProduits } = useReferentielStore();
   
   const [mois, setMois] = useState(new Date().getMonth()); // 0-11
   const [annee, setAnnee] = useState(new Date().getFullYear());
@@ -50,12 +50,22 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
     setCalculating(true);
     setExpandedClients({});
     try {
-        // S'assurer qu'on a les dernières données
-        await chargerFactures();
-        await chargerClients();
+        // Charger TOUTES les factures du mois sélectionné (pas seulement limit(60) !)
+        const dateDebut = new Date(annee, mois, 1, 0, 0, 0, 0);
+        const dateFin = new Date(annee, mois + 1, 0, 23, 59, 59, 999);
 
-        // 1. Filtrer les clients éligibles (Boutique + Option cochée)
-        const clientsEligibles = useReferentielStore.getState().clients.filter(
+        await Promise.all([
+            chargerFactures(dateDebut, dateFin),
+            chargerClients(),
+            chargerProduits()
+        ]);
+
+        const allClients = useReferentielStore.getState().clients;
+        const allProduits = useReferentielStore.getState().produits;
+        const allFactures = useFacturationStore.getState().factures;
+
+        // 1. Filtrer les clients éligibles (Boutique + Option ristourne cochée)
+        const clientsEligibles = allClients.filter(
             c => c.typeClient === 'boutique' && c.eligibleRistourne
         );
 
@@ -65,49 +75,82 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
             return;
         }
 
+        const getStatutScore = (statut: string) => {
+            switch (statut) {
+                case 'payee': return 5;
+                case 'partiellement_payee': return 4;
+                case 'envoyee': return 3;
+                case 'validee': return 2;
+                case 'en_attente_retours': return 1;
+                default: return 0;
+            }
+        };
+
         const statsClients: any[] = [];
 
-        // 2. Pour chaque client, trouver ses factures du mois
+        // 2. Pour chaque client, trouver et dédoublonner ses factures du mois (1 meilleure facture par jour)
         for (const client of clientsEligibles) {
-            const facturesClient = useFacturationStore.getState().factures.filter(f => {
+            const rawFacturesClient = allFactures.filter(f => {
                 const d = new Date(f.dateLivraison);
                 return f.clientId === client.id &&
-                       d.getMonth() === mois && 
+                       !isNaN(d.getTime()) &&
+                       d.getMonth() === mois &&
                        d.getFullYear() === annee &&
-                       f.statut !== 'annulee' && 
+                       f.statut !== 'annulee' &&
                        f.statut !== 'brouillon';
             });
 
-            if (facturesClient.length === 0) continue;
+            if (rawFacturesClient.length === 0) continue;
+
+            // Dédoublonnage par jour
+            const uniqueByDay = new Map<string, typeof rawFacturesClient[0]>();
+            rawFacturesClient.forEach(f => {
+                const dayKey = new Date(f.dateLivraison).toISOString().split('T')[0];
+                const existing = uniqueByDay.get(dayKey);
+                if (!existing) {
+                    uniqueByDay.set(dayKey, f);
+                } else {
+                    const sNew = getStatutScore(f.statut);
+                    const sOld = getStatutScore(existing.statut);
+                    if (sNew > sOld || (sNew === sOld && new Date(f.updatedAt).getTime() > new Date(existing.updatedAt).getTime())) {
+                        uniqueByDay.set(dayKey, f);
+                    }
+                }
+            });
+
+            const facturesClient = Array.from(uniqueByDay.values());
 
             let totalRistourne = 0;
             let totalVolume = 0; // Quantité produits totale
-            let totalPaye = 0;   // Montant TTC payé (base boutique)
+            let totalPaye = 0;   // Montant TTC facturé (base boutique)
             const details: any[] = [];
 
-            // 3. Calculer la ristourne par facture
+            // 3. Calculer la ristourne par facture (en résolvant les prix depuis le catalogue si absent sur la ligne)
             facturesClient.forEach(facture => {
                 let invoiceRistourne = 0;
                 let invoiceVolume = 0;
                 const productsList: string[] = [];
 
-                facture.lignes.forEach(ligne => {
-                   const qte = ligne.quantiteFacturee;
+                (facture.lignes || []).forEach(ligne => {
+                   const qte = ligne.quantiteFacturee ?? Math.max(0, (ligne.quantiteLivree || 0) - (ligne.quantiteRetournee || 0));
                    if (qte <= 0) return;
 
-                   const produit = ligne.produit; 
-                   if (produit && produit.prixClient && produit.prixBoutique) {
-                       const difference = (produit.prixBoutique || 0) - (produit.prixClient || 0);
-                       if (difference > 0) {
-                           const lineRistourne = difference * qte;
-                           invoiceRistourne += lineRistourne;
-                           productsList.push(`${produit.nom} (${qte} × +${difference} F = ${formatCurrency(lineRistourne)})`);
-                       }
+                   const prodCatalogue = allProduits.find(p => p.id === ligne.produitId);
+                   const produit = ligne.produit || prodCatalogue;
+                   const prixBoutique = prodCatalogue?.prixBoutique || produit?.prixBoutique || ligne.prixUnitaire || 0;
+                   const prixClient = prodCatalogue?.prixClient || produit?.prixClient || 0;
+                   const nomProduit = prodCatalogue?.nom || produit?.nom || ligne.produitId;
+
+                   if (prixClient > 0 && prixBoutique > prixClient) {
+                       const difference = prixBoutique - prixClient;
+                       const lineRistourne = difference * qte;
+                       invoiceRistourne += lineRistourne;
+                       productsList.push(`${nomProduit} (${qte} × +${difference} F = ${formatCurrency(lineRistourne)})`);
                    }
-                   
+
                    invoiceVolume += qte;
                    totalVolume += qte;
-                   totalPaye += ligne.montantLigne;
+                   totalPaye += (ligne.montantLigne || (qte * (ligne.prixUnitaire || prixBoutique)));
                 });
 
                 if (invoiceRistourne > 0) {
@@ -125,7 +168,7 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
             if (totalRistourne > 0) {
                 details.sort((a, b) => new Date(a.dateLivraison).getTime() - new Date(b.dateLivraison).getTime());
                 statsClients.push({
-                    client: client.nom,
+                    client: [client.prenom, client.nom].filter(Boolean).join(' ').trim() || client.nom,
                     nombreFactures: facturesClient.length,
                     volumeProduits: totalVolume,
                     totalPaye,
@@ -135,11 +178,12 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
             }
         }
 
+        statsClients.sort((a, b) => b.totalRistourne - a.totalRistourne);
         setResultats(statsClients);
-        if(statsClients.length === 0) {
-             toast('Aucune ristourne générée pour cette période.', { icon: 'info' });
+        if (statsClients.length === 0) {
+            toast('Aucune ristourne générée pour cette période.', { icon: 'ℹ️' });
         } else {
-            toast.success(`${statsClients.length} clients avec ristourne calculée !`);
+            toast.success(`${statsClients.length} client(s) avec ristourne calculée !`);
         }
 
     } catch (error) {
@@ -149,6 +193,9 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
         setCalculating(false);
     }
   };
+
+  const formatPdfCurrency = (amount: number) =>
+    Math.round(amount).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' FCFA';
 
   const exportPDF = () => {
      const doc = new jsPDF();
@@ -168,7 +215,7 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
          row.client,
          row.nombreFactures,
          row.volumeProduits,
-         formatCurrency(row.totalRistourne)
+         formatPdfCurrency(row.totalRistourne)
      ]);
 
      autoTable(doc, {
@@ -186,7 +233,7 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
      
      doc.setFontSize(12);
      doc.setFont('helvetica', 'bold');
-     doc.text(`Total à reverser : ${formatCurrency(totalGeneral)}`, 14, currentY + 12);
+     doc.text(`Total à reverser : ${formatPdfCurrency(totalGeneral)}`, 14, currentY + 12);
      currentY += 25;
 
      // Section détails
@@ -203,7 +250,7 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
 
          doc.setFontSize(11);
          doc.setFont('helvetica', 'bold');
-         doc.text(`Client : ${row.client} (Total Ristourne : ${formatCurrency(row.totalRistourne)})`, 14, currentY);
+         doc.text(`Client : ${row.client} (Total Ristourne : ${formatPdfCurrency(row.totalRistourne)})`, 14, currentY);
          currentY += 4;
 
          if (row.details && row.details.length > 0) {
@@ -211,9 +258,9 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
              const detailRows = row.details.map((d: any) => [
                  d.numeroFacture,
                  new Date(d.dateLivraison).toLocaleDateString('fr-FR'),
-                 d.produitsList.join('\n'),
+                 d.produitsList.map((s: string) => s.replace(/\u202f|\u00a0/g, ' ')).join('\n'),
                  d.quantite.toString(),
-                 formatCurrency(d.totalRistourne)
+                 formatPdfCurrency(d.totalRistourne)
              ]);
 
              autoTable(doc, {
@@ -269,7 +316,7 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
      const summaryRows = [[
          row.nombreFactures.toString(),
          row.volumeProduits.toString(),
-         formatCurrency(row.totalRistourne)
+         formatPdfCurrency(row.totalRistourne)
      ]];
 
      autoTable(doc, {
@@ -294,9 +341,9 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
          const detailRows = row.details.map((d: any) => [
              d.numeroFacture,
              new Date(d.dateLivraison).toLocaleDateString('fr-FR'),
-             d.produitsList.join('\n'),
+             d.produitsList.map((s: string) => s.replace(/\u202f|\u00a0/g, ' ')).join('\n'),
              d.quantite.toString(),
-             formatCurrency(d.totalRistourne)
+             formatPdfCurrency(d.totalRistourne)
          ]);
 
          autoTable(doc, {
