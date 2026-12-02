@@ -1,34 +1,269 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: organizations
+// Document ID: {orgId} (slug, e.g., 'chez-mina', 'superette-dakar')
+// Fields:
+//   - nom: string (required, 1..200 chars) - Organization display name
+//   - slug: string (required, 1..100 chars) - URL/ID slug
+//   - telephone: string (optional, 0..50 chars) - Contact phone
+//   - adresse: string (optional, 0..300 chars) - Physical address
+//   - emailContact: string (optional, 0..150 chars) - Contact email
+//   - plan: string (required, enum: 'boulangerie' | 'superette' | 'complet')
+//   - statut: string (required, enum: 'actif' | 'essai' | 'suspendu')
+//   - modules: map (required, exact keys: boulangerie, superette, caisse, depenses, comptabilite; all bool)
+//   - dateFinEssai: timestamp | null (optional) - Trial end date
+//   - notes: string (optional, 0..2000 chars) - Internal SaaS notes
+//   - createdAt: timestamp (required on create, optional on update)
+//   - updatedAt: timestamp (required)
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - id: string (optional, <= 128 chars) - Mirrored doc ID from client edit
+//   - email: string (required, 1..200 chars)
+//   - nom: string (required, 0..100 chars)
+//   - prenom: string (required, 0..100 chars)
+//   - role: string (required, enum: 'super_admin' | 'admin' | 'gestionnaire' | 'boulanger' | 'livreur' | 'vendeuse')
+//   - organizationId: string (optional, 1..100 chars; defaults to 'chez-mina' for legacy users)
+//   - permissions: list (optional, <= 50 items) - Enabled module IDs
+//   - active: bool (optional)
+//   - createdAt: timestamp (optional)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: pos_tickets
+// Document ID: {docId}
+//   - Read/Create/Update: authenticated users
+//   - Delete: admin or super_admin only
+//
+// Operational Collections (ChezMina legacy & active modules):
+//   clients, produits, livreurs, productionPrograms, clientOrders,
+//   shopStock, shopShifts, shopSales, clientReturns, dailyReports,
+//   factures, parametres, matieres, mouvements, fournisseurs,
+//   depenses, reglements, recouvrementNotes, saveur_achats,
+//   pos_sessions, superette_articles, superette_mouvements
+//   - Read/Write: authenticated users (preserving existing behavior)
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Un utilisateur est admin si son document users/{uid} porte le rôle 'admin'.
-    function isAdmin() {
-      return request.auth != null
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
     }
 
-    // Toutes les collections de l'app sont au 1er niveau : on peut conditionner
-    // la suppression sur le nom de la collection.
-    // ⚠️ Un seul bloc match : les règles Firestore s'ADDITIONNENT (union). Un
-    // second match /users/{uid} plus strict ne restreindrait rien, car ce
-    // catch-all continuerait d'autoriser. Les exceptions sont donc traitées ici.
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == resource.data.uid;
+    }
+
+    function userDocExists() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Super-admin SaaS : propriétaire de la plateforme
+    function isSuperAdmin() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'super_admin';
+    }
+
+    // Admin d'organisation ou super-admin SaaS
+    function isAdmin() {
+      return userDocExists()
+        && getUserData().get('role', '') in ['admin', 'super_admin'];
+    }
+
+    // Identifiant d'organisation de l'utilisateur connecté
+    // (rétrocompatibilité : 'chez-mina' si le champ organizationId est absent ou vide)
+    function userOrgId() {
+      let data = getUserData();
+      return ('organizationId' in data && data.organizationId is string && data.organizationId.size() > 0)
+        ? data.organizationId
+        : 'chez-mina';
+    }
+
+    function belongsToOrganization(orgId) {
+      return userDocExists() && userOrgId() == orgId;
+    }
+
+    // ===============================================================
+    // Domain Validators (called on both create and update)
+    // ===============================================================
+
+    function isValidOrganizationModules(m) {
+      return m is map
+        && m.keys().hasOnly(['boulangerie', 'superette', 'caisse', 'depenses', 'comptabilite'])
+        && m.keys().hasAll(['boulangerie', 'superette', 'caisse', 'depenses', 'comptabilite'])
+        && m.boulangerie is bool
+        && m.superette is bool
+        && m.caisse is bool
+        && m.depenses is bool
+        && m.comptabilite is bool;
+    }
+
+    function isValidOrganization(data) {
+      return data.keys().hasOnly([
+          'nom', 'slug', 'telephone', 'adresse', 'emailContact',
+          'plan', 'statut', 'modules', 'dateFinEssai', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['nom', 'slug', 'plan', 'statut', 'modules', 'updatedAt'])
+        && data.nom is string && data.nom.size() > 0 && data.nom.size() <= 200
+        && data.slug is string && data.slug.size() > 0 && data.slug.size() <= 100
+        && data.plan in ['boulangerie', 'superette', 'complet']
+        && data.statut in ['actif', 'essai', 'suspendu']
+        && isValidOrganizationModules(data.modules)
+        && (!('telephone' in data) || (data.telephone is string && data.telephone.size() <= 50))
+        && (!('adresse' in data) || (data.adresse is string && data.adresse.size() <= 300))
+        && (!('emailContact' in data) || (data.emailContact is string && data.emailContact.size() <= 150))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('dateFinEssai' in data) || data.dateFinEssai == null || data.dateFinEssai is timestamp)
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasOnly([
+          'id', 'email', 'nom', 'prenom', 'role',
+          'organizationId', 'permissions', 'active',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['email', 'nom', 'prenom', 'role'])
+        && (!('id' in data) || (data.id is string && data.id.size() <= 128))
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 200
+        && data.nom is string && data.nom.size() <= 100
+        && data.prenom is string && data.prenom.size() <= 100
+        && data.role in ['super_admin', 'admin', 'gestionnaire', 'boulanger', 'livreur', 'vendeuse']
+        && (!('organizationId' in data) || (data.organizationId is string && data.organizationId.size() > 0 && data.organizationId.size() <= 100))
+        && (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 50))
+        && (!('active' in data) || data.active is bool)
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // Liste explicite des collections opérationnelles existantes (aucun catch-all permissif
+    // ne pouvant contourner organizations, users ou pos_tickets)
+    function isOperationalCollection(col) {
+      return col in [
+        'clients',
+        'produits',
+        'livreurs',
+        'productionPrograms',
+        'clientOrders',
+        'shopStock',
+        'shopShifts',
+        'shopSales',
+        'clientReturns',
+        'dailyReports',
+        'factures',
+        'parametres',
+        'matieres',
+        'mouvements',
+        'fournisseurs',
+        'depenses',
+        'reglements',
+        'recouvrementNotes',
+        'saveur_achats',
+        'pos_sessions',
+        'superette_articles',
+        'superette_mouvements'
+      ];
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Organisations SaaS (multi-tenant)
+    match /organizations/{orgId} {
+      // Les clients ne peuvent jamais lister les autres clients SaaS
+      allow list: if isSuperAdmin();
+
+      // Lecture unitaire : super_admin ou membre de cette organisation
+      // (rétrocompatibilité : les utilisateurs sans organizationId accèdent à 'chez-mina')
+      allow get: if isSuperAdmin() || belongsToOrganization(orgId);
+
+      // Création, modification, suppression : super_admin uniquement
+      // (aucun client ne peut activer ses propres modules ni modifier son statut)
+      allow create: if isSuperAdmin()
+        && isValidOrganization(request.resource.data)
+        && ('createdAt' in request.resource.data);
+
+      allow update: if isSuperAdmin()
+        && isValidOrganization(request.resource.data);
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // 2. Utilisateurs
+    match /users/{uid} {
+      // Lecture : tout utilisateur connecté (comportement existant préservé)
+      allow read: if isAuthenticated();
+
+      // Création : super_admin, ou admin (sans pouvoir créer de super_admin ni cibler une autre org)
+      allow create: if isValidUser(request.resource.data) && (
+        isSuperAdmin()
+        || (
+          isAdmin()
+          && request.resource.data.role != 'super_admin'
+          && (!('organizationId' in request.resource.data) || request.resource.data.organizationId == userOrgId())
+        )
+      );
+
+      // Mise à jour : super_admin, ou admin (sans pouvoir modifier un super_admin,
+      // attribuer le rôle super_admin, ni changer organizationId)
+      allow update: if isValidUser(request.resource.data) && (
+        isSuperAdmin()
+        || (
+          isAdmin()
+          && resource.data.get('role', '') != 'super_admin'
+          && request.resource.data.role != 'super_admin'
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['organizationId'])
+        )
+      );
+
+      // Suppression : super_admin, ou admin si la cible n'est pas super_admin
+      allow delete: if isSuperAdmin()
+        || (isAdmin() && resource.data.get('role', '') != 'super_admin');
+    }
+
+    // 3. Tickets de caisse POS (suppression réservée aux admins et super_admins)
+    match /pos_tickets/{docId} {
+      allow read, create, update: if isAuthenticated();
+      allow delete: if isAdmin();
+    }
+
+    // 4. Collections opérationnelles existantes (comportement existant préservé)
     match /{col}/{docId} {
-      // Lecture : tout utilisateur connecté.
-      allow read: if request.auth != null;
+      allow read, write: if isAuthenticated() && isOperationalCollection(col);
+    }
 
-      // ÉCRITURE (création / mise à jour) :
-      //  - users → ADMINS uniquement. Sinon n'importe quel utilisateur connecté
-      //    pourrait éditer son propre profil, se donner role: 'admin', et
-      //    contourner le verrou de suppression ci-dessous.
-      //  - autres collections → tout utilisateur connecté (comportement inchangé).
-      allow create, update: if col == 'users' ? isAdmin() : request.auth != null;
-
-      // SUPPRESSION :
-      //  - tickets de caisse (pos_tickets) et utilisateurs (users) → ADMINS uniquement (données sensibles) ;
-      //  - toutes les autres collections → tout utilisateur connecté (comportement inchangé).
-      allow delete: if (col == 'pos_tickets' || col == 'users') ? isAdmin() : request.auth != null;
+    // 5. Default deny pour tout autre chemin / sous-collection
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

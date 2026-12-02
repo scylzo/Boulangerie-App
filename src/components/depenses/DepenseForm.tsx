@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useDepenseStore } from '../../store/depenseStore';
 import { useStockStore } from '../../store/stockStore';
 import { useAuthStore } from '../../store';
+import { useOrganizationStore } from '../../store/organizationStore';
 import type { CategorieDepense, Depense, ActiviteDepense } from '../../types/depense';
 import { X, Plus, Loader2, Save, ChevronDown, ChevronUp, Fuel, Users, Zap, Droplet, Wrench, Snowflake, Egg, Package } from 'lucide-react';
 
@@ -39,6 +40,10 @@ const QUICK_CATEGORIES: { id: CategorieDepense; label: string; icon: React.React
 export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData }) => {
   const { ajouterDepense, modifierDepense } = useDepenseStore();
   const { user } = useAuthStore();
+  const { organization } = useOrganizationStore();
+  const hasBothActivities = organization.modules.boulangerie && organization.modules.superette;
+  const defaultActivite: ActiviteDepense =
+    !organization.modules.boulangerie && organization.modules.superette ? 'superette' : 'boulangerie';
   const { fournisseurs, chargerDonnees } = useStockStore();
 
   React.useEffect(() => {
@@ -51,7 +56,7 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [formData, setFormData] = useState({
     categorie: (initialData?.categorie && initialData.categorie !== 'Intrants' ? initialData.categorie : 'Carburant Véhicule') as CategorieDepense,
-    activite: (initialData?.activite || 'boulangerie') as ActiviteDepense,
+    activite: (initialData?.activite || defaultActivite) as ActiviteDepense,
     montant: initialData?.montant ? initialData.montant.toString() : '',
     moyenPaiement: initialData?.moyenPaiement || ('Especes' as 'Especes' | 'Mobile Money' | 'Virement' | 'Cheque'),
     description: initialData?.description || '',
@@ -114,7 +119,8 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
-          {/* Activité concernée : Boulangerie / Supérette / Commun */}
+          {/* Activité concernée (uniquement si Boulangerie + Supérette actifs) */}
+          {hasBothActivities && (
           <div>
             <label className="block text-xs font-semibold text-sand-600 uppercase tracking-wider mb-1.5">
               Activité concernée
@@ -142,6 +148,7 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
               ))}
             </div>
           </div>
+          )}
 
           {/* Sélection rapide de catégorie */}
           <div>

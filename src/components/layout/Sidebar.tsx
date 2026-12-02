@@ -2,6 +2,8 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { useAuthStore } from '../../store';
+import { useOrganizationStore } from '../../store/organizationStore';
+import { DEFAULT_ORGANIZATION_ID, isNavModuleEnabledForOrg } from '../../types/organization';
 import { X } from 'lucide-react';
 import { APP_MODULES } from '../../constants/modules';
 import logoImg from '../../assets/logo.png';
@@ -22,11 +24,13 @@ const SECTIONS: { label: string; ids: string[] }[] = [
 
 export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, collapsed, onClose }) => {
   const { user, logout } = useAuthStore();
+  const { organization } = useOrganizationStore();
 
-  // Filtrage des modules basé sur les permissions
+  // Filtrage silencieux : d'abord les modules actifs de l'entreprise, puis les permissions utilisateur
   const filteredNavigation = APP_MODULES.filter(module => {
     if (!user) return false;
-    if (user.role === 'admin') return true;
+    if (!isNavModuleEnabledForOrg(module.id, organization.modules)) return false;
+    if (user.role === 'admin' || user.role === 'super_admin') return true;
     if (user.permissions && user.permissions.length > 0) {
       return user.permissions.includes(module.id);
     }
@@ -54,15 +58,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, collapsed, onClose
       <div className="flex items-center h-16 px-4 border-b border-white/10 gap-2.5 shrink-0">
         {collapsed ? (
           <div className="w-8 h-8 rounded-lg bg-gold-500 text-white flex items-center justify-center shrink-0 lg:mx-auto">
-            <Icon icon="mdi:bread-slice-outline" className="text-lg" />
+            <Icon icon={organization.modules.boulangerie ? 'mdi:bread-slice-outline' : 'mdi:shopping-outline'} className="text-lg" />
           </div>
-        ) : (
+        ) : organization.id === DEFAULT_ORGANIZATION_ID ? (
           <img
             src={logoImg}
             alt="Chez Mina Noflaye"
             className="h-14 w-auto max-h-full object-contain select-none"
             style={{ filter: 'brightness(0) invert(1)' }}
           />
+        ) : (
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-gold-500 text-white flex items-center justify-center shrink-0">
+              <Icon icon={organization.modules.boulangerie ? 'mdi:bread-slice-outline' : 'mdi:shopping-outline'} className="text-lg" />
+            </div>
+            <span className="font-display text-base font-bold text-white truncate">
+              {organization.nom}
+            </span>
+          </div>
         )}
         <button onClick={onClose} className="lg:hidden ml-auto p-1.5 text-sand-400 hover:text-white rounded-md">
           <X size={20} />

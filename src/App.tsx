@@ -31,11 +31,21 @@ const SuiviSaveur = lazy(() => import('./pages/finance/SuiviSaveur').then(m => (
 const SaisieConsommations = lazy(() => import('./pages/stock/SaisieConsommations').then(m => ({ default: m.SaisieConsommations })));
 const CarteKiosques = lazy(() => import('./pages/admin/CarteKiosques').then(m => ({ default: m.CarteKiosques })));
 import { useAuthStore } from './store';
+import { useOrganizationStore } from './store/organizationStore';
+import {
+  DEFAULT_ORGANIZATION_ID,
+  getDefaultHomeRoute,
+  type OrganizationModules
+} from './types/organization';
 import 'leaflet/dist/leaflet.css';
 
 
-const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, isLoading } = useAuthStore();
+const ProtectedRoute: React.FC<{
+  children: React.ReactNode;
+  requiredModule?: keyof OrganizationModules;
+}> = ({ children, requiredModule }) => {
+  const { isAuthenticated, isLoading, user, logout } = useAuthStore();
+  const { organization } = useOrganizationStore();
 
   if (isLoading) {
     return <PageLoader />;
@@ -45,15 +55,53 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
     return <Login />;
   }
 
+  // Compte entreprise suspendu (sauf super_admin)
+  if (organization.statut === 'suspendu' && user?.role !== 'super_admin') {
+    return (
+      <div className="min-h-screen bg-sand-100 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-sand-200 shadow-card p-6 text-center space-y-4">
+          <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-700 mx-auto flex items-center justify-center font-bold text-xl">
+            !
+          </div>
+          <h1 className="text-lg font-bold text-sand-900">Accès momentanément suspendu</h1>
+          <p className="text-sm text-sand-600">
+            L&apos;abonnement de <strong>{organization.nom}</strong> est actuellement suspendu.
+            Veuillez contacter votre administrateur pour réactiver votre espace.
+          </p>
+          <button
+            type="button"
+            onClick={() => logout()}
+            className="px-4 py-2 rounded-xl bg-sand-900 hover:bg-sand-800 text-white text-sm font-semibold"
+          >
+            Se déconnecter
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Si un module n'est pas activé pour ce client, redirection silencieuse vers son accueil
+  if (requiredModule && !organization.modules[requiredModule]) {
+    return <Navigate to={getDefaultHomeRoute(organization.modules)} replace />;
+  }
+
   return <Layout><Suspense fallback={<PageLoader />}>{children}</Suspense></Layout>;
 };
 
 function App() {
   const { setUser, setLoading } = useAuthStore();
+  const { organization, loadOrganization, subscribeOrganization, resetOrganization } = useOrganizationStore();
 
   useEffect(() => {
+    let unsubOrg: (() => void) | null = null;
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setLoading(true);
+      if (unsubOrg) {
+        unsubOrg();
+        unsubOrg = null;
+      }
+
       if (user) {
         try {
           // Récupérer le profil utilisateur depuis Firestore
@@ -62,30 +110,41 @@ function App() {
 
           if (userDoc.exists()) {
             const userData = userDoc.data();
+            const orgId = (typeof userData.organizationId === 'string' && userData.organizationId.trim())
+              ? userData.organizationId.trim()
+              : DEFAULT_ORGANIZATION_ID;
+
             setUser({
               id: user.uid,
               email: user.email || '',
               nom: userData.nom || '',
               prenom: userData.prenom || '',
               role: (userData.role as any) || 'admin',
+              organizationId: orgId,
+              permissions: Array.isArray(userData.permissions) ? userData.permissions : undefined,
               active: userData.active ?? true,
               createdAt: userData.createdAt?.toDate() || new Date(),
               updatedAt: userData.updatedAt?.toDate() || new Date()
             });
+
+            await loadOrganization(orgId);
+            unsubOrg = subscribeOrganization(orgId);
           } else {
             // Cas spécial: Premier admin ou utilisateur sans profil
-            // On donne un accès minimal ou admin temporaire si c'est l'email connu
             console.warn('Profil utilisateur introuvable dans Firestore');
             setUser({
               id: user.uid,
               email: user.email || '',
               nom: '',
               prenom: '',
-              role: 'admin', // Fallback en admin pour le premier setup
+              role: 'admin',
+              organizationId: DEFAULT_ORGANIZATION_ID,
               active: true,
               createdAt: new Date(),
               updatedAt: new Date()
             });
+            await loadOrganization(DEFAULT_ORGANIZATION_ID);
+            unsubOrg = subscribeOrganization(DEFAULT_ORGANIZATION_ID);
           }
         } catch (error) {
           console.error('Erreur lors de la récupération du profil:', error);
@@ -93,12 +152,16 @@ function App() {
         }
       } else {
         setUser(null);
+        resetOrganization();
       }
       setLoading(false);
     });
 
-    return () => unsubscribe();
-  }, [setUser, setLoading]);
+    return () => {
+      unsubscribe();
+      if (unsubOrg) unsubOrg();
+    };
+  }, [setUser, setLoading, loadOrganization, subscribeOrganization, resetOrganization]);
 
   return (
     <Router>
@@ -106,92 +169,92 @@ function App() {
         <Route path="/login" element={<Login />} />
 
         <Route path="/dashboard" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <Dashboard />
           </ProtectedRoute>
         } />
 
         <Route path="/caisse" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="caisse">
             <PointOfSale />
           </ProtectedRoute>
         } />
 
         <Route path="/caisse/historique" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="caisse">
             <HistoriqueTickets />
           </ProtectedRoute>
         } />
 
         <Route path="/production" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <ProgrammeProduction />
           </ProtectedRoute>
         } />
 
         <Route path="/rotation-boulangers" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <RotationBoulangers />
           </ProtectedRoute>
         } />
 
         <Route path="/boulanger" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <VueBoulanger />
           </ProtectedRoute>
         } />
 
         <Route path="/livraison" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <PageLivraison />
           </ProtectedRoute>
         } />
 
         <Route path="/retours" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <SaisieRetours />
           </ProtectedRoute>
         } />
 
         <Route path="/boutique" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <PageBoutique />
           </ProtectedRoute>
         } />
 
         <Route path="/superette" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="superette">
             <GestionSuperette />
           </ProtectedRoute>
         } />
 
         <Route path="/rapport" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <RapportJournalier />
           </ProtectedRoute>
         } />
 
         <Route path="/admin/produits" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <GestionProduits />
           </ProtectedRoute>
         } />
 
         <Route path="/admin/clients" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <GestionClients />
           </ProtectedRoute>
         } />
 
         <Route path="/admin/carte" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <CarteKiosques />
           </ProtectedRoute>
         } />
 
 
         <Route path="/admin/livreurs" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <GestionLivreurs />
           </ProtectedRoute>
         } />
@@ -203,50 +266,51 @@ function App() {
         } />
 
         <Route path="/admin/fiche-produit" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <FicheProduit />
           </ProtectedRoute>
         } />
 
         <Route path="/facturation" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <GestionFactures />
           </ProtectedRoute>
         } />
 
 
         <Route path="/stocks" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <GestionStock />
           </ProtectedRoute>
         } />
 
         <Route path="/stocks/declaration" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <SaisieConsommations />
           </ProtectedRoute>
         } />
 
         <Route path="/depenses" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="depenses">
             <GestionDepenses />
           </ProtectedRoute>
         } />
 
         <Route path="/comptabilite" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="comptabilite">
             <Comptabilite />
           </ProtectedRoute>
         } />
 
         <Route path="/suivi-saveur" element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="boulangerie">
             <SuiviSaveur />
           </ProtectedRoute>
         } />
 
 
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/" element={<Navigate to={getDefaultHomeRoute(organization.modules)} replace />} />
+        <Route path="*" element={<Navigate to={getDefaultHomeRoute(organization.modules)} replace />} />
       </Routes>
     </Router>
   );

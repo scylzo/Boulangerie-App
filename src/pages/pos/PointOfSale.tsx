@@ -7,6 +7,7 @@ import { Modal } from '../../components/ui/Modal';
 import { useReferentielStore } from '../../store/referentielStore';
 import { usePosStore, type SessionPOS, type ResumeSession } from '../../store/posStore';
 import { useSuperetteStore } from '../../store/superetteStore';
+import { useOrganizationStore } from '../../store/organizationStore';
 import { useAuthStore } from '../../store/authStore';
 import { formatCurrency } from '../../utils/currency';
 import type { Produit } from '../../types';
@@ -65,8 +66,22 @@ export const PointOfSale: React.FC = () => {
   const { articles: articlesSuperette, chargerDonnees: chargerSuperette, enregistrerVentePOS } = useSuperetteStore();
   const { enregistrerTicket, isSaving, sessionActive, chargerSessionActive, ouvrirSession, fermerSession, getResumeSessionActive, getClassementProduits } = usePosStore();
   const { user } = useAuthStore();
+  const { organization } = useOrganizationStore();
+  const hasBoulangerie = organization.modules.boulangerie;
+  const hasSuperette = organization.modules.superette;
+  const hasBothActivities = hasBoulangerie && hasSuperette;
 
-  const [activitePOS, setActivitePOS] = useState<'boulangerie' | 'superette'>('boulangerie');
+  const [activitePOS, setActivitePOS] = useState<'boulangerie' | 'superette'>(
+    !hasBoulangerie && hasSuperette ? 'superette' : 'boulangerie'
+  );
+
+  useEffect(() => {
+    if (!hasBoulangerie && hasSuperette && activitePOS !== 'superette') {
+      setActivitePOS('superette');
+    } else if (hasBoulangerie && !hasSuperette && activitePOS !== 'boulangerie') {
+      setActivitePOS('boulangerie');
+    }
+  }, [hasBoulangerie, hasSuperette, activitePOS]);
   const [catSuperette, setCatSuperette] = useState<CategorieSuperette | 'Toutes'>('Toutes');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [categorie, setCategorie] = useState<CategorieFiltre>('tous');
@@ -349,7 +364,8 @@ export const PointOfSale: React.FC = () => {
 
         {/* Switch activité Boulangerie / Supérette + Catégories + Recherche */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Switch principal Boulangerie / Supérette */}
+          {/* Switch principal Boulangerie / Supérette (affiché uniquement si les 2 modules sont actifs) */}
+          {hasBothActivities && (
           <div className="flex items-center p-1 rounded-xl bg-sand-200/70 border border-sand-200 shrink-0">
             <button
               onClick={() => { setActivitePOS('boulangerie'); setSearch(''); }}
@@ -379,6 +395,7 @@ export const PointOfSale: React.FC = () => {
               </span>
             </button>
           </div>
+          )}
 
           <div className="flex gap-1.5 overflow-x-auto scrollbar-hide flex-1 min-w-0">
             {activitePOS === 'boulangerie' ? (

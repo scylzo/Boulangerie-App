@@ -8,6 +8,7 @@ import { useFacturationStore } from '../../store/facturationStore';
 import { useBoutiqueStore } from '../../store/boutiqueStore';
 import { usePosStore } from '../../store/posStore';
 import { useSuperetteStore } from '../../store/superetteStore';
+import { useOrganizationStore } from '../../store/organizationStore';
 import { useReferentielStore } from '../../store/referentielStore';
 import { DonutChart } from '../../components/ui';
 import { Modal } from '../../components/ui/Modal';
@@ -44,9 +45,24 @@ export const Comptabilite: React.FC = () => {
     });
 
     const navigate = useNavigate();
+    const { organization } = useOrganizationStore();
+    const hasBoulangerie = organization.modules.boulangerie;
+    const hasSuperette = organization.modules.superette;
+    const hasBothActivities = hasBoulangerie && hasSuperette;
+
     // 2 vues : 'simple' (Bilan & Résultat) et 'tresorerie' (Trésorerie & Caisse)
     const [vue, setVue] = useState<'simple' | 'tresorerie'>('simple');
-    const [activiteFiltre, setActiviteFiltre] = useState<'global' | 'boulangerie' | 'superette'>('global');
+    const [activiteFiltre, setActiviteFiltre] = useState<'global' | 'boulangerie' | 'superette'>(
+        hasBothActivities ? 'global' : hasSuperette ? 'superette' : 'boulangerie'
+    );
+
+    useEffect(() => {
+        if (!hasBoulangerie && hasSuperette && activiteFiltre !== 'superette') {
+            setActiviteFiltre('superette');
+        } else if (hasBoulangerie && !hasSuperette && activiteFiltre !== 'boulangerie') {
+            setActiviteFiltre('boulangerie');
+        }
+    }, [hasBoulangerie, hasSuperette, activiteFiltre]);
     const [showFormulaInfo, setShowFormulaInfo] = useState(false);
     const [programmes, setProgrammes] = useState<ProgrammeProduction[]>([]);
     const [isActualisant, setIsActualisant] = useState(false);
@@ -813,7 +829,8 @@ export const Comptabilite: React.FC = () => {
                                 </button>
                             </div>
 
-                            {/* Filtre Activité : Global / Boulangerie / Supérette */}
+                            {/* Filtre Activité : Global / Boulangerie / Supérette (affiché uniquement si les 2 modules sont actifs) */}
+                            {hasBothActivities && (
                             <div className="flex items-center p-1 rounded-xl bg-sand-100 border border-sand-200 gap-1">
                                 <button
                                     onClick={() => setActiviteFiltre('global')}
@@ -849,6 +866,7 @@ export const Comptabilite: React.FC = () => {
                                     Supérette
                                 </button>
                             </div>
+                            )}
                         </div>
 
                         {ecartMargeTreso > 0 && (
