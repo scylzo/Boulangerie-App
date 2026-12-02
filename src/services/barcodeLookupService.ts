@@ -178,6 +178,11 @@ export function mapExternalCategoryToSuperette(rawCategories?: string | string[]
   if (!text) return 'Autre';
 
   if (
+    /(\bpain\b|bread|baguette|viennoiserie|croissant|brioche|boulangerie|pain de mie|bakery)/.test(text)
+  ) {
+    return 'Pain & Viennoiserie';
+  }
+  if (
     /(boisson|beverage|drink|water|\beau\b|soda|\bjus\b|juice|\bcola\b|\bthé\b|\btea\b|café|coffee|sirop|nectar|bière|beer)/.test(text)
   ) {
     return 'Boissons';

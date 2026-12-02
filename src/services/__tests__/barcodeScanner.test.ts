@@ -265,6 +265,7 @@ describe('2. Catalogue — Ordre de recherche, Open Food Facts, zéros initiaux,
   });
 
   it('mappe correctement les catégories externes vers CategorieSuperette', () => {
+    expect(mapExternalCategoryToSuperette(['fr:pains', 'en:breads', 'fr:baguettes'])).toBe('Pain & Viennoiserie');
     expect(mapExternalCategoryToSuperette(['en:beverages', 'en:waters'])).toBe('Boissons');
     expect(mapExternalCategoryToSuperette(['fr:produits-laitiers'])).toBe('Laitier');
     expect(mapExternalCategoryToSuperette(['en:pasta', 'en:grocery'])).toBe('Épicerie');

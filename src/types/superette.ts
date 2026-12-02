@@ -1,4 +1,5 @@
 export type CategorieSuperette =
+  | 'Pain & Viennoiserie'
   | 'Boissons'
   | 'Épicerie'
   | 'Laitier'
@@ -7,6 +8,7 @@ export type CategorieSuperette =
   | 'Autre';
 
 export const CATEGORIES_SUPERETTE: CategorieSuperette[] = [
+  'Pain & Viennoiserie',
   'Boissons',
   'Épicerie',
   'Laitier',
