@@ -11,12 +11,15 @@
     "drop-db": "node scripts/drop-collections.js",
     "clear-boutique": "node scripts/clear-boutique-data.js",
     "clear-production": "node scripts/clear-production-data.js",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@iconify/react": "^6.0.2",
     "@tailwindcss/vite": "^4.1.17",
     "@types/leaflet": "^1.9.21",
+    "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.23.0",
     "firebase": "^12.6.0",
     "firebase-admin": "^13.6.0",
     "jspdf": "^3.0.4",
@@ -49,6 +52,7 @@
     "typescript-eslint": "^8.46.3",
     "vite": "^7.2.2",
     "vite-plugin-pwa": "^1.2.0",
+    "vitest": "^5.1.2",
     "workbox-build": "^7.4.0",
     "workbox-window": "^7.4.0"
   }

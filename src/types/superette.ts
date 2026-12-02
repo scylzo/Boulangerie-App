@@ -18,6 +18,9 @@ export const CATEGORIES_SUPERETTE: CategorieSuperette[] = [
 export interface ArticleSuperette {
   id: string;
   nom: string;
+  codeBarres?: string; // Toujours en chaîne pour préserver les zéros initiaux
+  marque?: string;
+  conditionnement?: string; // ex: '1,5 L', '500 g', 'Pack x6'
   categorie: CategorieSuperette;
   unite: string; // ex: 'pièce', 'bouteille', 'paquet', 'boîte'
   prixAchat: number; // Prix d'achat moyen (FCFA)
@@ -27,6 +30,20 @@ export interface ArticleSuperette {
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export type BarcodeProductSource = 'firebase' | 'local_cache' | 'open_food_facts';
+
+export interface NormalizedBarcodeProduct {
+  codeBarres: string;
+  nom: string;
+  marque?: string;
+  categorie?: CategorieSuperette;
+  conditionnement?: string;
+  uniteSuggeree?: string;
+  imageUrl?: string;
+  source: BarcodeProductSource;
+  articleExistant?: ArticleSuperette;
 }
 
 export type TypeMouvementSuperette = 'achat' | 'vente' | 'perte' | 'ajustement';

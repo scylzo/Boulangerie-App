@@ -4,6 +4,9 @@ import toast from 'react-hot-toast';
 import { useSuperetteStore } from '../../store/superetteStore';
 import { Modal } from '../../components/ui/Modal';
 import { ConfirmModal } from '../../components/ui/ConfirmModal';
+import { BarcodeScanner } from '../../components/superette/BarcodeScanner';
+import { ScanWorkflowModal, type ScanWorkflowMode } from '../../components/superette/ScanWorkflowModal';
+import { lookupProductByBarcode } from '../../services/barcodeLookupService';
 import { formatCurrency } from '../../utils/currency';
 import {
   CATEGORIES_SUPERETTE,
@@ -33,8 +36,13 @@ export const GestionSuperette: React.FC = () => {
   // Modale Article (Création / Édition)
   const [showArticleModal, setShowArticleModal] = useState(false);
   const [editingArticle, setEditingArticle] = useState<ArticleSuperette | null>(null);
+  const [showArticleScanner, setShowArticleScanner] = useState(false);
+  const [lookingUpArticleBarcode, setLookingUpArticleBarcode] = useState(false);
   const [formArticle, setFormArticle] = useState({
     nom: '',
+    codeBarres: '',
+    marque: '',
+    conditionnement: '',
     categorie: 'Boissons' as CategorieSuperette,
     unite: 'pièce',
     prixAchat: '',
@@ -43,6 +51,10 @@ export const GestionSuperette: React.FC = () => {
     stockMinimum: '5',
     active: true,
   });
+
+  // Modale Scan Inventaire / Réception enchaîné
+  const [showScanWorkflow, setShowScanWorkflow] = useState(false);
+  const [scanWorkflowMode, setScanWorkflowMode] = useState<ScanWorkflowMode>('inventaire');
 
   // Modale Réception (Achat fournisseur)
   const [showReceptionModal, setShowReceptionModal] = useState(false);
@@ -78,17 +90,27 @@ export const GestionSuperette: React.FC = () => {
   }, [articles]);
 
   const articlesFiltres = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return articles.filter(a => {
       if (catFiltre !== 'Toutes' && a.categorie !== catFiltre) return false;
-      if (search.trim() && !a.nom.toLowerCase().includes(search.trim().toLowerCase())) return false;
+      if (q) {
+        const matchNom = a.nom.toLowerCase().includes(q);
+        const matchCode = (a.codeBarres || '').toLowerCase().includes(q);
+        const matchMarque = (a.marque || '').toLowerCase().includes(q);
+        if (!matchNom && !matchCode && !matchMarque) return false;
+      }
       return true;
     });
   }, [articles, catFiltre, search]);
 
   const openNewArticle = () => {
     setEditingArticle(null);
+    setShowArticleScanner(false);
     setFormArticle({
       nom: '',
+      codeBarres: '',
+      marque: '',
+      conditionnement: '',
       categorie: 'Boissons',
       unite: 'pièce',
       prixAchat: '',
@@ -102,8 +124,12 @@ export const GestionSuperette: React.FC = () => {
 
   const openEditArticle = (a: ArticleSuperette) => {
     setEditingArticle(a);
+    setShowArticleScanner(false);
     setFormArticle({
       nom: a.nom,
+      codeBarres: a.codeBarres || '',
+      marque: a.marque || '',
+      conditionnement: a.conditionnement || '',
       categorie: a.categorie,
       unite: a.unite,
       prixAchat: String(a.prixAchat),
@@ -113,6 +139,40 @@ export const GestionSuperette: React.FC = () => {
       active: a.active,
     });
     setShowArticleModal(true);
+  };
+
+  const handleArticleBarcodeScan = async (barcode: string) => {
+    setShowArticleScanner(false);
+    setFormArticle(p => ({ ...p, codeBarres: barcode }));
+    setLookingUpArticleBarcode(true);
+    try {
+      const result = await lookupProductByBarcode(barcode);
+      if (result.status === 'found') {
+        const { product } = result;
+        if (product.articleExistant && (!editingArticle || product.articleExistant.id !== editingArticle.id)) {
+          toast.error(`Code-barres déjà utilisé par « ${product.articleExistant.nom} »`);
+          return;
+        }
+        setFormArticle(p => ({
+          ...p,
+          codeBarres: barcode,
+          nom: p.nom.trim() ? p.nom : product.nom,
+          marque: p.marque.trim() ? p.marque : (product.marque || ''),
+          conditionnement: p.conditionnement.trim() ? p.conditionnement : (product.conditionnement || ''),
+          categorie: product.categorie || p.categorie,
+          unite: product.uniteSuggeree || p.unite,
+        }));
+        toast.success(
+          product.source === 'open_food_facts'
+            ? 'Produit trouvé via Open Food Facts — vérifiez les champs préremplis'
+            : 'Informations produit préremplies'
+        );
+      } else if (result.status === 'not_found') {
+        toast(result.warning || 'Code-barres enregistré. Complétez la fiche manuellement.', { icon: 'ℹ️' });
+      }
+    } finally {
+      setLookingUpArticleBarcode(false);
+    }
   };
 
   const handleSaveArticle = async (e: React.FormEvent) => {
@@ -131,6 +191,9 @@ export const GestionSuperette: React.FC = () => {
     try {
       const payload = {
         nom: formArticle.nom.trim(),
+        codeBarres: formArticle.codeBarres.trim() || undefined,
+        marque: formArticle.marque.trim() || undefined,
+        conditionnement: formArticle.conditionnement.trim() || undefined,
         categorie: formArticle.categorie,
         unite: formArticle.unite,
         prixAchat,
@@ -140,15 +203,15 @@ export const GestionSuperette: React.FC = () => {
         active: formArticle.active,
       };
       if (editingArticle) {
-        await modifierArticle(editingArticle.id, payload);
-        toast.success('Article mis à jour');
+        const { synced } = await modifierArticle(editingArticle.id, payload);
+        toast.success(synced ? 'Article mis à jour' : 'Article modifié en local (sync Firebase en attente)');
       } else {
-        await ajouterArticle(payload);
-        toast.success('Article ajouté à la supérette');
+        const { synced } = await ajouterArticle(payload);
+        toast.success(synced ? 'Article ajouté à la supérette' : 'Article enregistré en local (sync Firebase en attente)');
       }
       setShowArticleModal(false);
-    } catch {
-      toast.error('Erreur lors de l’enregistrement');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erreur lors de l’enregistrement');
     } finally {
       setBusy(false);
     }
@@ -176,14 +239,18 @@ export const GestionSuperette: React.FC = () => {
     try {
       const d = new Date(recDate);
       d.setHours(12, 0, 0, 0);
-      await receptionnerStock({
+      const { synced } = await receptionnerStock({
         articleId: recArticleId,
         quantite: qte,
         prixAchat: pa,
         date: d,
         reference: recReference
       });
-      toast.success('Réception enregistrée dans le stock Supérette');
+      toast.success(
+        synced
+          ? 'Réception enregistrée dans le stock Supérette'
+          : 'Réception enregistrée en local (sync Firebase en attente)'
+      );
       setShowReceptionModal(false);
     } catch {
       toast.error('Erreur lors de la réception');
@@ -202,11 +269,15 @@ export const GestionSuperette: React.FC = () => {
     }
     setBusy(true);
     try {
-      await ajusterStock({
+      const { synced } = await ajusterStock({
         articleId: inventaireArticle.id,
         nouveauStock: qte,
       });
-      toast.success(`Stock de ${inventaireArticle.nom} ajusté à ${qte}`);
+      toast.success(
+        synced
+          ? `Stock de ${inventaireArticle.nom} ajusté à ${qte}`
+          : `Stock de ${inventaireArticle.nom} ajusté en local à ${qte} (sync Firebase en attente)`
+      );
       setInventaireArticle(null);
     } catch {
       toast.error('Erreur lors de l’ajustement');
@@ -240,6 +311,16 @@ export const GestionSuperette: React.FC = () => {
             title="Actualiser"
           >
             <Icon icon="mdi:refresh" className={`text-lg ${isLoading ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            onClick={() => {
+              setScanWorkflowMode('inventaire');
+              setShowScanWorkflow(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs transition-colors"
+          >
+            <Icon icon="mdi:barcode-scan" className="text-base" />
+            <span>Scanner un produit</span>
           </button>
           <button
             onClick={() => openReception()}
@@ -386,7 +467,16 @@ export const GestionSuperette: React.FC = () => {
                       <tr key={a.id} className="hover:bg-sand-50/70 transition-colors">
                         <td className="py-3 px-4">
                           <div className="font-semibold text-sand-900">{a.nom}</div>
-                          <div className="text-[11px] text-sand-400">Unité : {a.unite}</div>
+                          <div className="text-[11px] text-sand-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span>Unité : {a.unite}</span>
+                            {a.marque && <span>· {a.marque}</span>}
+                            {a.conditionnement && <span>· {a.conditionnement}</span>}
+                            {a.codeBarres && (
+                              <span className="font-mono text-sand-500 bg-sand-100 px-1.5 rounded">
+                                {a.codeBarres}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-3">
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-teal-50 text-teal-800 border border-teal-200/60">
@@ -508,11 +598,52 @@ export const GestionSuperette: React.FC = () => {
       {/* Modale Création / Modification Article */}
       <Modal
         isOpen={showArticleModal}
-        onClose={() => setShowArticleModal(false)}
+        onClose={() => {
+          setShowArticleScanner(false);
+          setShowArticleModal(false);
+        }}
         title={editingArticle ? 'Modifier l’article Supérette' : 'Nouvel article Supérette'}
         size="md"
       >
         <form onSubmit={handleSaveArticle} className="space-y-4">
+          {/* Code-barres + action Scanner */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-semibold text-sand-700">
+                Code-barres (optionnel)
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowArticleScanner(v => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 transition-colors"
+              >
+                <Icon icon="mdi:barcode-scan" className="w-3.5 h-3.5" />
+                {showArticleScanner ? 'Fermer caméra' : 'Scanner un produit'}
+              </button>
+            </div>
+            <div className="relative">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={formArticle.codeBarres}
+                onChange={e => setFormArticle(p => ({ ...p, codeBarres: e.target.value }))}
+                placeholder="Ex : 3017620422003 (laisser vide si sans code-barres)"
+                className="w-full px-3 py-2 text-sm font-mono border border-sand-300 rounded-xl outline-none focus:border-teal-600"
+              />
+              {lookingUpArticleBarcode && (
+                <Icon icon="mdi:loading" className="w-4 h-4 text-teal-600 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+              )}
+            </div>
+            {showArticleScanner && (
+              <BarcodeScanner
+                onDetected={handleArticleBarcodeScan}
+                onClose={() => setShowArticleScanner(false)}
+                title="Scanner le code-barres"
+                subtitle="Le nom, la marque et la catégorie seront préremplis si connus"
+              />
+            )}
+          </div>
+
           <div>
             <label className="block text-xs font-semibold text-sand-700 mb-1">Nom de l&apos;article *</label>
             <input
@@ -523,6 +654,29 @@ export const GestionSuperette: React.FC = () => {
               placeholder="Ex : Jus de bissap 1L, Eau Kirène 1,5L, Lait Vitalait..."
               className="w-full px-3 py-2 text-sm border border-sand-300 rounded-xl outline-none focus:border-teal-600"
             />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-sand-700 mb-1">Marque</label>
+              <input
+                type="text"
+                value={formArticle.marque}
+                onChange={e => setFormArticle(p => ({ ...p, marque: e.target.value }))}
+                placeholder="Ex : Kirène, Vitalait..."
+                className="w-full px-3 py-2 text-sm border border-sand-300 rounded-xl outline-none focus:border-teal-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-sand-700 mb-1">Conditionnement</label>
+              <input
+                type="text"
+                value={formArticle.conditionnement}
+                onChange={e => setFormArticle(p => ({ ...p, conditionnement: e.target.value }))}
+                placeholder="Ex : 1,5 L, 500 g..."
+                className="w-full px-3 py-2 text-sm border border-sand-300 rounded-xl outline-none focus:border-teal-600"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -637,6 +791,21 @@ export const GestionSuperette: React.FC = () => {
         size="md"
       >
         <form onSubmit={handleSaveReception} className="space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-sand-100">
+            <span className="text-xs text-sand-500">Sélectionnez un article ou scannez son code-barres</span>
+            <button
+              type="button"
+              onClick={() => {
+                setShowReceptionModal(false);
+                setScanWorkflowMode('reception');
+                setShowScanWorkflow(true);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition-colors shrink-0"
+            >
+              <Icon icon="mdi:barcode-scan" className="w-3.5 h-3.5" />
+              Scanner un produit
+            </button>
+          </div>
           <div>
             <label className="block text-xs font-semibold text-sand-700 mb-1">Article *</label>
             <select
@@ -776,6 +945,13 @@ export const GestionSuperette: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      {/* Modale Workflow Scan Inventaire / Réception enchaîné */}
+      <ScanWorkflowModal
+        isOpen={showScanWorkflow}
+        onClose={() => setShowScanWorkflow(false)}
+        initialMode={scanWorkflowMode}
+      />
 
       {/* Confirmation suppression */}
       <ConfirmModal

@@ -8,12 +8,32 @@ import {
   doc,
   getDocs,
   query,
+  where,
   orderBy,
   limit,
   Timestamp
 } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { db, estEnModeSecours } from '../firebase/config';
 import type { ArticleSuperette, MouvementSuperette } from '../types/superette';
+
+export interface SuperetteWriteResult {
+  synced: boolean;
+}
+
+export interface SuperetteCreateResult extends SuperetteWriteResult {
+  article: ArticleSuperette;
+}
+
+const isOnlineForFirebase = (): boolean => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  return !estEnModeSecours();
+};
+
+const normalizeBarcodeString = (raw?: string): string | undefined => {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim();
+  return cleaned.length > 0 ? cleaned : undefined;
+};
 
 interface SuperetteStore {
   articles: ArticleSuperette[];
@@ -22,8 +42,10 @@ interface SuperetteStore {
   error: string | null;
 
   chargerDonnees: () => Promise<void>;
-  ajouterArticle: (article: Omit<ArticleSuperette, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
-  modifierArticle: (id: string, updates: Partial<ArticleSuperette>) => Promise<void>;
+  trouverParCodeBarres: (codeBarres: string) => ArticleSuperette | undefined;
+  rechercherParCodeBarresFirestore: (codeBarres: string) => Promise<ArticleSuperette | null>;
+  ajouterArticle: (article: Omit<ArticleSuperette, 'id' | 'createdAt' | 'updatedAt'>) => Promise<SuperetteCreateResult>;
+  modifierArticle: (id: string, updates: Partial<ArticleSuperette>) => Promise<SuperetteWriteResult>;
   supprimerArticle: (id: string) => Promise<void>;
   receptionnerStock: (params: {
     articleId: string;
@@ -32,12 +54,12 @@ interface SuperetteStore {
     date: Date;
     motif?: string;
     reference?: string;
-  }) => Promise<void>;
+  }) => Promise<SuperetteWriteResult>;
   ajusterStock: (params: {
     articleId: string;
     nouveauStock: number;
     motif?: string;
-  }) => Promise<void>;
+  }) => Promise<SuperetteWriteResult>;
   enregistrerVentePOS: (
     lignes: Array<{ articleId: string; nom: string; quantite: number; prixVente: number; prixAchat?: number }>,
     date: Date,
@@ -74,6 +96,9 @@ export const useSuperetteStore = create<SuperetteStore>()(
             return {
               id: d.id,
               nom: data.nom || '',
+              codeBarres: typeof data.codeBarres === 'string' && data.codeBarres.trim() ? data.codeBarres.trim() : undefined,
+              marque: typeof data.marque === 'string' && data.marque.trim() ? data.marque.trim() : undefined,
+              conditionnement: typeof data.conditionnement === 'string' && data.conditionnement.trim() ? data.conditionnement.trim() : undefined,
               categorie: data.categorie || 'Autre',
               unite: data.unite || 'pièce',
               prixAchat: Number(data.prixAchat) || 0,
@@ -112,16 +137,103 @@ export const useSuperetteStore = create<SuperetteStore>()(
         }
       },
 
+      trouverParCodeBarres: (codeBarres: string) => {
+        const normalized = normalizeBarcodeString(codeBarres);
+        if (!normalized) return undefined;
+        return get().articles.find(a => a.codeBarres === normalized);
+      },
+
+      rechercherParCodeBarresFirestore: async (codeBarres: string) => {
+        const normalized = normalizeBarcodeString(codeBarres);
+        if (!normalized) return null;
+
+        try {
+          const snap = await getDocs(
+            query(
+              collection(db, 'superette_articles'),
+              where('codeBarres', '==', normalized),
+              limit(1)
+            )
+          );
+          if (snap.empty) return null;
+          const d = snap.docs[0];
+          const data = d.data();
+          const found: ArticleSuperette = {
+            id: d.id,
+            nom: data.nom || '',
+            codeBarres: typeof data.codeBarres === 'string' && data.codeBarres.trim() ? data.codeBarres.trim() : undefined,
+            marque: typeof data.marque === 'string' && data.marque.trim() ? data.marque.trim() : undefined,
+            conditionnement: typeof data.conditionnement === 'string' && data.conditionnement.trim() ? data.conditionnement.trim() : undefined,
+            categorie: data.categorie || 'Autre',
+            unite: data.unite || 'pièce',
+            prixAchat: Number(data.prixAchat) || 0,
+            prixVente: Number(data.prixVente) || 0,
+            stockActuel: Number(data.stockActuel) || 0,
+            stockMinimum: Number(data.stockMinimum) || 0,
+            active: data.active !== false,
+            createdAt: toDate(data.createdAt),
+            updatedAt: toDate(data.updatedAt),
+          };
+
+          // Synchroniser avec le cache Zustand s'il n'y était pas encore
+          set(state => {
+            const exists = state.articles.some(a => a.id === found.id);
+            const updated = exists
+              ? state.articles.map(a => (a.id === found.id ? found : a))
+              : [...state.articles, found].sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }));
+            return { articles: updated };
+          });
+
+          return found;
+        } catch (err) {
+          console.warn('Recherche Firestore par code-barres indisponible:', err);
+          return null;
+        }
+      },
+
       ajouterArticle: async (article) => {
+        const normalizedBarcode = normalizeBarcodeString(article.codeBarres);
+        if (normalizedBarcode) {
+          const localDup = get().trouverParCodeBarres(normalizedBarcode);
+          if (localDup) {
+            throw new Error(`Un article avec le code-barres ${normalizedBarcode} existe déjà (${localDup.nom}).`);
+          }
+          if (isOnlineForFirebase()) {
+            const remoteDup = await get().rechercherParCodeBarresFirestore(normalizedBarcode);
+            if (remoteDup) {
+              throw new Error(`Un article avec le code-barres ${normalizedBarcode} existe déjà (${remoteDup.nom}).`);
+            }
+          }
+        }
+
         const now = new Date();
-        const payload = {
+        const synced = isOnlineForFirebase();
+        const cleanArticle: Omit<ArticleSuperette, 'id' | 'createdAt' | 'updatedAt'> = {
           ...article,
+          codeBarres: normalizedBarcode,
+          marque: article.marque?.trim() || undefined,
+          conditionnement: article.conditionnement?.trim() || undefined,
+        };
+
+        const payload: Record<string, any> = {
+          nom: cleanArticle.nom,
+          categorie: cleanArticle.categorie,
+          unite: cleanArticle.unite,
+          prixAchat: cleanArticle.prixAchat,
+          prixVente: cleanArticle.prixVente,
+          stockActuel: cleanArticle.stockActuel,
+          stockMinimum: cleanArticle.stockMinimum,
+          active: cleanArticle.active,
           createdAt: Timestamp.fromDate(now),
           updatedAt: Timestamp.fromDate(now),
         };
+        if (cleanArticle.codeBarres) payload.codeBarres = cleanArticle.codeBarres;
+        if (cleanArticle.marque) payload.marque = cleanArticle.marque;
+        if (cleanArticle.conditionnement) payload.conditionnement = cleanArticle.conditionnement;
+
         const docRef = await addDoc(collection(db, 'superette_articles'), payload);
         const nouveau: ArticleSuperette = {
-          ...article,
+          ...cleanArticle,
           id: docRef.id,
           createdAt: now,
           updatedAt: now,
@@ -129,18 +241,50 @@ export const useSuperetteStore = create<SuperetteStore>()(
         set(state => ({
           articles: [...state.articles, nouveau].sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }))
         }));
+        return { article: nouveau, synced };
       },
 
       modifierArticle: async (id, updates) => {
+        const normalizedBarcode = updates.codeBarres !== undefined
+          ? normalizeBarcodeString(updates.codeBarres)
+          : undefined;
+
+        if (normalizedBarcode) {
+          const dup = get().articles.find(a => a.codeBarres === normalizedBarcode && a.id !== id);
+          if (dup) {
+            throw new Error(`Le code-barres ${normalizedBarcode} est déjà utilisé par ${dup.nom}.`);
+          }
+        }
+
         const now = new Date();
+        const synced = isOnlineForFirebase();
         const clean: Record<string, any> = { updatedAt: Timestamp.fromDate(now) };
         Object.entries(updates).forEach(([k, v]) => {
-          if (v !== undefined && k !== 'id' && k !== 'createdAt') clean[k] = v;
+          if (k === 'id' || k === 'createdAt') return;
+          if (k === 'codeBarres') {
+            clean.codeBarres = normalizedBarcode ?? '';
+          } else if (k === 'marque' || k === 'conditionnement') {
+            clean[k] = typeof v === 'string' ? v.trim() : '';
+          } else if (v !== undefined) {
+            clean[k] = v;
+          }
         });
         await updateDoc(doc(db, 'superette_articles', id), clean);
         set(state => ({
-          articles: state.articles.map(a => (a.id === id ? { ...a, ...updates, updatedAt: now } : a))
+          articles: state.articles.map(a =>
+            a.id === id
+              ? {
+                  ...a,
+                  ...updates,
+                  codeBarres: updates.codeBarres !== undefined ? normalizedBarcode : a.codeBarres,
+                  marque: updates.marque !== undefined ? (updates.marque?.trim() || undefined) : a.marque,
+                  conditionnement: updates.conditionnement !== undefined ? (updates.conditionnement?.trim() || undefined) : a.conditionnement,
+                  updatedAt: now
+                }
+              : a
+          )
         }));
+        return { synced };
       },
 
       supprimerArticle: async (id) => {
@@ -152,7 +296,8 @@ export const useSuperetteStore = create<SuperetteStore>()(
 
       receptionnerStock: async ({ articleId, quantite, prixAchat, date, motif, reference }) => {
         const article = get().articles.find(a => a.id === articleId);
-        if (!article || quantite <= 0) return;
+        const synced = isOnlineForFirebase();
+        if (!article || quantite <= 0) return { synced };
 
         const now = new Date();
         const ancienStock = Math.max(0, article.stockActuel);
@@ -208,14 +353,16 @@ export const useSuperetteStore = create<SuperetteStore>()(
           ),
           mouvements: [nouveauMvt, ...state.mouvements]
         }));
+        return { synced };
       },
 
       ajusterStock: async ({ articleId, nouveauStock, motif }) => {
         const article = get().articles.find(a => a.id === articleId);
-        if (!article) return;
+        const synced = isOnlineForFirebase();
+        if (!article) return { synced };
 
         const delta = Math.round((nouveauStock - article.stockActuel) * 100) / 100;
-        if (delta === 0) return;
+        if (delta === 0) return { synced };
 
         const now = new Date();
         const mvtPayload = {
@@ -251,6 +398,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
           ),
           mouvements: [nouveauMvt, ...state.mouvements]
         }));
+        return { synced };
       },
 
       enregistrerVentePOS: async (lignes, date, ticketNumero) => {
