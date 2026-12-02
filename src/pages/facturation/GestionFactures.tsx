@@ -1222,6 +1222,7 @@ export const GestionFactures: React.FC = () => {
       <CalculateurRistourneModal
         isOpen={showRistourneModal}
         onClose={() => setShowRistourneModal(false)}
+        loadedMonth={selectedMonth}
       />
 
       <SaisieRetourModal />

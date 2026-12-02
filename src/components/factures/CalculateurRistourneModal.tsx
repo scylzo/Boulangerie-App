@@ -14,14 +14,16 @@ import toast from 'react-hot-toast';
 interface Props {
   isOpen: boolean;
   onClose: () => void;
+  loadedMonth?: Date;
 }
 
-export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) => {
+export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose, loadedMonth }) => {
   const { chargerFactures, factures } = useFacturationStore();
   const { chargerClients, chargerProduits } = useReferentielStore();
   
-  const [mois, setMois] = useState(new Date().getMonth()); // 0-11
-  const [annee, setAnnee] = useState(new Date().getFullYear());
+  const [mois, setMois] = useState((loadedMonth || new Date()).getMonth()); // 0-11
+  const [annee, setAnnee] = useState((loadedMonth || new Date()).getFullYear());
+  const [lastFetchedPeriod, setLastFetchedPeriod] = useState<string | null>(null);
   const [calculating, setCalculating] = useState(false);
   const [resultats, setResultats] = useState<any[]>([]);
   const [expandedClients, setExpandedClients] = useState<Record<number, boolean>>({});
@@ -50,15 +52,30 @@ export const CalculateurRistourneModal: React.FC<Props> = ({ isOpen, onClose }) 
     setCalculating(true);
     setExpandedClients({});
     try {
-        // Charger TOUTES les factures du mois sélectionné (pas seulement limit(60) !)
-        const dateDebut = new Date(annee, mois, 1, 0, 0, 0, 0);
-        const dateFin = new Date(annee, mois + 1, 0, 23, 59, 59, 999);
+        const periodKey = `${annee}-${mois}`;
+        const sameAsLoadedMonth =
+            loadedMonth &&
+            loadedMonth.getFullYear() === annee &&
+            loadedMonth.getMonth() === mois &&
+            useFacturationStore.getState().factures.length > 0;
 
-        await Promise.all([
-            chargerFactures(dateDebut, dateFin),
-            chargerClients(),
-            chargerProduits()
-        ]);
+        const needFetchFactures = !sameAsLoadedMonth && lastFetchedPeriod !== periodKey;
+        const needClients = useReferentielStore.getState().clients.length === 0;
+        const needProduits = useReferentielStore.getState().produits.length === 0;
+
+        // Ne lire Firestore que si les données ne sont pas déjà en mémoire (économie maximale du quota)
+        const promises: Promise<any>[] = [];
+        if (needFetchFactures) {
+            const dateDebut = new Date(annee, mois, 1, 0, 0, 0, 0);
+            const dateFin = new Date(annee, mois + 1, 0, 23, 59, 59, 999);
+            promises.push(chargerFactures(dateDebut, dateFin).then(() => setLastFetchedPeriod(periodKey)));
+        }
+        if (needClients) promises.push(chargerClients());
+        if (needProduits) promises.push(chargerProduits());
+
+        if (promises.length > 0) {
+            await Promise.all(promises);
+        }
 
         const allClients = useReferentielStore.getState().clients;
         const allProduits = useReferentielStore.getState().produits;
