@@ -6,9 +6,11 @@ import { PageLoader } from '../../components/ui/PageLoader';
 import { Modal } from '../../components/ui/Modal';
 import { useReferentielStore } from '../../store/referentielStore';
 import { usePosStore, type SessionPOS, type ResumeSession } from '../../store/posStore';
+import { useSuperetteStore } from '../../store/superetteStore';
 import { useAuthStore } from '../../store/authStore';
 import { formatCurrency } from '../../utils/currency';
 import type { Produit } from '../../types';
+import { CATEGORIES_SUPERETTE, type CategorieSuperette } from '../../types/superette';
 import omLogo from '../../assets/om.svg';
 import waveLogo from '../../assets/wave.svg';
 import logo from '../../assets/logo.png';
@@ -34,13 +36,38 @@ const getProductIcon = (nom: string): string => {
   if (n.includes('sandwich')) return 'mdi:food';
   return 'mdi:food-variant';
 };
+const getSuperetteIcon = (cat: string): string => {
+  switch (cat) {
+    case 'Boissons': return 'mdi:bottle-soda-outline';
+    case 'Laitier': return 'mdi:cup-outline';
+    case 'Confiserie': return 'mdi:candy-outline';
+    case 'Hygiène': return 'mdi:spray-bottle';
+    case 'Épicerie': return 'mdi:food-apple-outline';
+    default: return 'mdi:shopping-outline';
+  }
+};
 const prixDe = (p: Produit) => p.prixBoutique || p.prixClient || 0;
+
+interface PosItem {
+  cartKey: string;
+  id: string;
+  nom: string;
+  prix: number;
+  prixAchat?: number;
+  imageUrl?: string;
+  activite: 'boulangerie' | 'superette';
+  stockActuel?: number;
+  categorieLabel?: string;
+}
 
 export const PointOfSale: React.FC = () => {
   const { produits, chargerProduits } = useReferentielStore();
+  const { articles: articlesSuperette, chargerDonnees: chargerSuperette, enregistrerVentePOS } = useSuperetteStore();
   const { enregistrerTicket, isSaving, sessionActive, chargerSessionActive, ouvrirSession, fermerSession, getResumeSessionActive, getClassementProduits } = usePosStore();
   const { user } = useAuthStore();
 
+  const [activitePOS, setActivitePOS] = useState<'boulangerie' | 'superette'>('boulangerie');
+  const [catSuperette, setCatSuperette] = useState<CategorieSuperette | 'Toutes'>('Toutes');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [categorie, setCategorie] = useState<CategorieFiltre>('tous');
   const [search, setSearch] = useState('');
@@ -69,9 +96,9 @@ export const PointOfSale: React.FC = () => {
   const [chargementInitial, setChargementInitial] = useState(true);
 
   useEffect(() => {
-    Promise.all([chargerProduits(), chargerSessionActive()])
+    Promise.all([chargerProduits(), chargerSuperette(), chargerSessionActive()])
       .finally(() => { setSessionChecked(true); setChargementInitial(false); });
-  }, [chargerProduits, chargerSessionActive]);
+  }, [chargerProduits, chargerSuperette, chargerSessionActive]);
 
   // Classement produits : mis en cache 6 h (évite de relire ~30 j de tickets à chaque ouverture)
   useEffect(() => {
@@ -125,6 +152,7 @@ export const PointOfSale: React.FC = () => {
   };
 
   const actifs = useMemo(() => produits.filter(p => p.active), [produits]);
+  const articlesSuperetteActifs = useMemo(() => articlesSuperette.filter(a => a.active), [articlesSuperette]);
   const count = (c: CategorieFiltre) => c === 'tous' ? actifs.length : actifs.filter(p => p.categorie === c).length;
 
   const produitsFiltres = useMemo(() =>
@@ -140,12 +168,46 @@ export const PointOfSale: React.FC = () => {
       })
     , [actifs, categorie, search, classement]);
 
-  const produitById = useMemo(() => Object.fromEntries(produits.map(p => [p.id, p])), [produits]);
-  const lignes = useMemo(() =>
-    Object.entries(cart).map(([id, qty]) => ({ produit: produitById[id] as Produit | undefined, qty })).filter(l => l.produit)
-    , [cart, produitById]);
+  const articlesSuperetteFiltres = useMemo(() =>
+    articlesSuperetteActifs
+      .filter(a => catSuperette === 'Toutes' || a.categorie === catSuperette)
+      .filter(a => a.nom.toLowerCase().includes(search.toLowerCase().trim()))
+      .sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }))
+    , [articlesSuperetteActifs, catSuperette, search]);
 
-  const sousTotal = lignes.reduce((s, l) => s + prixDe(l.produit!) * l.qty, 0);
+  const itemByKey = useMemo(() => {
+    const map: Record<string, PosItem> = {};
+    produits.forEach(p => {
+      map[p.id] = {
+        cartKey: p.id,
+        id: p.id,
+        nom: p.nom,
+        prix: prixDe(p),
+        imageUrl: p.imageUrl,
+        activite: 'boulangerie',
+      };
+    });
+    articlesSuperette.forEach(a => {
+      const key = `sup_${a.id}`;
+      map[key] = {
+        cartKey: key,
+        id: a.id,
+        nom: a.nom,
+        prix: a.prixVente,
+        prixAchat: a.prixAchat,
+        activite: 'superette',
+        stockActuel: a.stockActuel,
+        categorieLabel: a.categorie,
+      };
+    });
+    return map;
+  }, [produits, articlesSuperette]);
+
+  const lignes = useMemo(() =>
+    Object.entries(cart).map(([key, qty]) => ({ item: itemByKey[key] as PosItem | undefined, qty })).filter(l => l.item)
+    , [cart, itemByKey]);
+
+  const sousTotal = lignes.reduce((s, l) => s + l.item!.prix * l.qty, 0);
   const remiseNum = parseFloat(remiseVal) || 0;
   const montantRemise = remiseType === 'pourcent'
     ? Math.round(sousTotal * Math.min(Math.max(remiseNum, 0), 100) / 100)
@@ -182,7 +244,7 @@ export const PointOfSale: React.FC = () => {
     const w = window.open('', '_blank', 'width=400,height=680');
     if (!w) return;
     const modeLabel = paiement === 'espece' ? 'Espèces' : paiement === 'om' ? 'Orange Money' : 'Wave';
-    const rows = lignes.map(l => `<tr><td>${l.produit!.nom.toUpperCase()}</td><td class="c">${l.qty}</td><td class="r">${(prixDe(l.produit!) * l.qty).toLocaleString('fr-FR')}</td></tr>`).join('');
+    const rows = lignes.map(l => `<tr><td>${l.item!.nom.toUpperCase()}</td><td class="c">${l.qty}</td><td class="r">${(l.item!.prix * l.qty).toLocaleString('fr-FR')}</td></tr>`).join('');
     const cashRows = paiement === 'espece' && recu.trim() !== '' ? `<div class="row"><span>Reçu</span><span>${recuNum.toLocaleString('fr-FR')} F</span></div><div class="row"><span>Rendu</span><span>${rendu.toLocaleString('fr-FR')} F</span></div>` : '';
     const remiseRows = montantRemise > 0 ? `<div class="row"><span>Sous-total</span><span>${sousTotal.toLocaleString('fr-FR')} F</span></div><div class="row"><span>Remise${remiseType === 'pourcent' ? ` (${remiseNum}%)` : ''}</span><span>- ${montantRemise.toLocaleString('fr-FR')} F</span></div>` : '';
     const logoUrl = new URL(logo, window.location.origin).href;
@@ -195,9 +257,17 @@ export const PointOfSale: React.FC = () => {
     // Le montant reçu est optionnel ; on ne bloque que s'il est saisi ET insuffisant
     if (paiement === 'espece' && recuSaisi && recuNum < total) { toast.error('Montant reçu insuffisant'); return; }
     try {
+      const now = new Date();
       const base = {
-        date: new Date().toISOString().split('T')[0],
-        lignes: lignes.map(l => ({ produitId: l.produit!.id, nom: l.produit!.nom, prixUnitaire: prixDe(l.produit!), quantite: l.qty })),
+        date: now.toISOString().split('T')[0],
+        lignes: lignes.map(l => ({
+          produitId: l.item!.id,
+          nom: l.item!.nom,
+          prixUnitaire: l.item!.prix,
+          quantite: l.qty,
+          activite: l.item!.activite,
+          ...(l.item!.prixAchat !== undefined ? { prixAchat: l.item!.prixAchat } : {}),
+        })),
         sousTotal,
         total,
         nbArticles,
@@ -208,6 +278,23 @@ export const PointOfSale: React.FC = () => {
       };
       const payload = paiement === 'espece' && recuSaisi ? { ...base, montantRecu: recuNum, rendu } : base;
       const numero = await enregistrerTicket(payload);
+
+      // Déduire automatiquement le stock Supérette pour les articles Supérette vendus
+      const lignesSup = lignes
+        .filter(l => l.item!.activite === 'superette')
+        .map(l => ({
+          articleId: l.item!.id,
+          nom: l.item!.nom,
+          quantite: l.qty,
+          prixVente: l.item!.prix,
+          prixAchat: l.item!.prixAchat,
+        }));
+      if (lignesSup.length > 0) {
+        enregistrerVentePOS(lignesSup, now, numero).catch(err =>
+          console.error('Erreur déduction stock Supérette:', err)
+        );
+      }
+
       imprimerTicket(numero);
       toast.success(`Ticket n°${numero} encaissé · ${formatCurrency(total)}`);
       clearAll();
@@ -260,29 +347,77 @@ export const PointOfSale: React.FC = () => {
           </div>
         </div>
 
-        {/* Catégories (pills compactes) + recherche sur une seule ligne */}
-        <div className="flex items-center gap-2">
-          <div className="flex gap-1.5 overflow-x-auto scrollbar-hide flex-1 min-w-0">
-            {CATS.map(c => {
-              const actif = categorie === c.val;
-              return (
-                <button
-                  key={c.val}
-                  onClick={() => setCategorie(c.val)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm font-medium transition-all ${actif ? 'bg-gold-600 border-gold-600 text-white shadow-soft' : 'bg-white border-sand-200 text-sand-700 hover:border-sand-300'}`}
-                >
-                  <Icon icon={c.icon} className="text-base" />
-                  <span>{c.label}</span>
-                  <span className={`text-xs tabular-nums ${actif ? 'text-white/80' : 'text-sand-400'}`}>{count(c.val)}</span>
-                </button>
-              );
-            })}
+        {/* Switch activité Boulangerie / Supérette + Catégories + Recherche */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Switch principal Boulangerie / Supérette */}
+          <div className="flex items-center p-1 rounded-xl bg-sand-200/70 border border-sand-200 shrink-0">
+            <button
+              onClick={() => { setActivitePOS('boulangerie'); setSearch(''); }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                activitePOS === 'boulangerie'
+                  ? 'bg-gold-600 text-white shadow-xs'
+                  : 'text-sand-700 hover:text-sand-900'
+              }`}
+            >
+              <Icon icon="mdi:baguette" className="text-base" />
+              <span>Boulangerie</span>
+            </button>
+            <button
+              onClick={() => { setActivitePOS('superette'); setSearch(''); }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                activitePOS === 'superette'
+                  ? 'bg-teal-600 text-white shadow-xs'
+                  : 'text-sand-700 hover:text-sand-900'
+              }`}
+            >
+              <Icon icon="mdi:shopping-outline" className="text-base" />
+              <span>Supérette</span>
+              <span className={`text-[11px] px-1.5 py-0.2 rounded-full tabular-nums ${
+                activitePOS === 'superette' ? 'bg-white/20 text-white' : 'bg-sand-300/70 text-sand-700'
+              }`}>
+                {articlesSuperetteActifs.length}
+              </span>
+            </button>
           </div>
-          <div className="relative w-36 sm:w-56 shrink-0">
+
+          <div className="flex gap-1.5 overflow-x-auto scrollbar-hide flex-1 min-w-0">
+            {activitePOS === 'boulangerie' ? (
+              CATS.map(c => {
+                const actif = categorie === c.val;
+                return (
+                  <button
+                    key={c.val}
+                    onClick={() => setCategorie(c.val)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm font-medium transition-all ${actif ? 'bg-gold-600 border-gold-600 text-white shadow-soft' : 'bg-white border-sand-200 text-sand-700 hover:border-sand-300'}`}
+                  >
+                    <Icon icon={c.icon} className="text-base" />
+                    <span>{c.label}</span>
+                    <span className={`text-xs tabular-nums ${actif ? 'text-white/80' : 'text-sand-400'}`}>{count(c.val)}</span>
+                  </button>
+                );
+              })
+            ) : (
+              (['Toutes', ...CATEGORIES_SUPERETTE] as const).map(cat => {
+                const actif = catSuperette === cat;
+                const nb = cat === 'Toutes' ? articlesSuperetteActifs.length : articlesSuperetteActifs.filter(a => a.categorie === cat).length;
+                return (
+                  <button
+                    key={cat}
+                    onClick={() => setCatSuperette(cat)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm font-medium transition-all ${actif ? 'bg-teal-600 border-teal-600 text-white shadow-soft' : 'bg-white border-sand-200 text-sand-700 hover:border-sand-300'}`}
+                  >
+                    <span>{cat}</span>
+                    <span className={`text-xs tabular-nums ${actif ? 'text-white/80' : 'text-sand-400'}`}>{nb}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+          <div className="relative w-36 sm:w-52 shrink-0">
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Rechercher…"
+              placeholder={activitePOS === 'boulangerie' ? 'Chercher un pain…' : 'Chercher un article…'}
               className="w-full pl-9 pr-3 py-2 rounded-lg bg-white border border-sand-200 text-sm text-sand-900 shadow-soft focus:ring-2 focus:ring-gold-500 focus:border-transparent"
             />
             <Icon icon="mdi:magnify" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sand-400 text-lg" />
@@ -291,35 +426,80 @@ export const PointOfSale: React.FC = () => {
 
         {/* Grille produits */}
         <div className="flex-1 overflow-y-auto pr-1">
-          {produitsFiltres.length === 0 ? (
+          {activitePOS === 'boulangerie' ? (
+            produitsFiltres.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center text-sand-400">
+                <Icon icon="mdi:basket-outline" className="text-5xl text-sand-300 mb-3" />
+                <p>Aucun produit boulangerie disponible</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6 gap-2.5">
+                {produitsFiltres.map(p => (
+                  <button
+                    key={p.id}
+                    onClick={() => add(p.id)}
+                    className={`group relative bg-white border rounded-xl shadow-soft hover:shadow-elevated transition-all p-2 text-left active:scale-[0.97] ${cart[p.id] > 0 ? 'border-gold-500 ring-1 ring-gold-500' : 'border-sand-200 hover:border-gold-300'}`}
+                  >
+                    <div className="aspect-square bg-sand-50 rounded-lg overflow-hidden flex items-center justify-center mb-2 relative">
+                      {p.imageUrl ? (
+                        <img src={p.imageUrl} alt={p.nom} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                      ) : (
+                        <Icon icon={getProductIcon(p.nom)} className="text-4xl text-sand-300" />
+                      )}
+                      {cart[p.id] > 0 && (
+                        <span className="absolute top-1.5 right-1.5 min-w-6 h-6 px-1.5 rounded-full bg-gold-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums ring-2 ring-white">
+                          {cart[p.id]}
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-medium text-sand-900 text-xs leading-tight line-clamp-2 min-h-[2rem] uppercase">{p.nom}</div>
+                    <div className="mt-1 font-display font-semibold text-sand-900 text-sm tabular-nums">{prixDe(p).toLocaleString('fr-FR')} F</div>
+                  </button>
+                ))}
+              </div>
+            )
+          ) : articlesSuperetteFiltres.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center text-sand-400">
-              <Icon icon="mdi:basket-outline" className="text-5xl text-sand-300 mb-3" />
-              <p>Aucun produit disponible</p>
+              <Icon icon="mdi:shopping-outline" className="text-5xl text-sand-300 mb-3" />
+              <p className="text-sm font-medium text-sand-600">Aucun article supérette trouvé</p>
+              <Link to="/superette" className="mt-2 text-xs font-semibold text-teal-700 hover:underline">
+                Gérer les articles dans l&apos;onglet Supérette →
+              </Link>
             </div>
           ) : (
             <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6 gap-2.5">
-              {produitsFiltres.map(p => (
-                <button
-                  key={p.id}
-                  onClick={() => add(p.id)}
-                  className={`group relative bg-white border rounded-xl shadow-soft hover:shadow-elevated transition-all p-2 text-left active:scale-[0.97] ${cart[p.id] > 0 ? 'border-gold-500 ring-1 ring-gold-500' : 'border-sand-200 hover:border-gold-300'}`}
-                >
-                  <div className="aspect-square bg-sand-50 rounded-lg overflow-hidden flex items-center justify-center mb-2 relative">
-                    {p.imageUrl ? (
-                      <img src={p.imageUrl} alt={p.nom} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" />
-                    ) : (
-                      <Icon icon={getProductIcon(p.nom)} className="text-4xl text-sand-300" />
-                    )}
-                    {cart[p.id] > 0 && (
-                      <span className="absolute top-1.5 right-1.5 min-w-6 h-6 px-1.5 rounded-full bg-gold-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums ring-2 ring-white">
-                        {cart[p.id]}
+              {articlesSuperetteFiltres.map(a => {
+                const key = `sup_${a.id}`;
+                const inCart = cart[key] || 0;
+                const stockRestant = Math.max(0, a.stockActuel - inCart);
+                return (
+                  <button
+                    key={key}
+                    onClick={() => add(key)}
+                    className={`group relative bg-white border rounded-xl shadow-soft hover:shadow-elevated transition-all p-2 text-left active:scale-[0.97] ${inCart > 0 ? 'border-teal-600 ring-1 ring-teal-600' : 'border-sand-200 hover:border-teal-300'}`}
+                  >
+                    <div className="aspect-square bg-teal-50/50 rounded-lg overflow-hidden flex items-center justify-center mb-2 relative">
+                      <Icon icon={getSuperetteIcon(a.categorie)} className="text-4xl text-teal-400" />
+                      <span className={`absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums ${
+                        stockRestant <= 0
+                          ? 'bg-rose-100 text-rose-700'
+                          : stockRestant <= a.stockMinimum
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-white/90 text-teal-800'
+                      }`}>
+                        {stockRestant} en stock
                       </span>
-                    )}
-                  </div>
-                  <div className="font-medium text-sand-900 text-xs leading-tight line-clamp-2 min-h-[2rem] uppercase">{p.nom}</div>
-                  <div className="mt-1 font-display font-semibold text-sand-900 text-sm tabular-nums">{prixDe(p).toLocaleString('fr-FR')} F</div>
-                </button>
-              ))}
+                      {inCart > 0 && (
+                        <span className="absolute top-1.5 right-1.5 min-w-6 h-6 px-1.5 rounded-full bg-teal-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums ring-2 ring-white">
+                          {inCart}
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-medium text-sand-900 text-xs leading-tight line-clamp-2 min-h-[2rem] uppercase">{a.nom}</div>
+                    <div className="mt-1 font-display font-semibold text-sand-900 text-sm tabular-nums">{a.prixVente.toLocaleString('fr-FR')} F</div>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -368,19 +548,30 @@ export const PointOfSale: React.FC = () => {
               </div>
             ) : (
               <div className="divide-y divide-sand-100">
-                {lignes.map(({ produit, qty }) => (
-                  <div key={produit!.id} className="flex items-center gap-3 px-4 py-3">
-                    <div className="w-10 h-10 rounded-lg bg-sand-100 overflow-hidden flex items-center justify-center shrink-0">
-                      {produit!.imageUrl ? <img src={produit!.imageUrl} alt="" className="w-full h-full object-cover" /> : <Icon icon={getProductIcon(produit!.nom)} className="text-lg text-sand-400" />}
+                {lignes.map(({ item, qty }) => (
+                  <div key={item!.cartKey} className="flex items-center gap-3 px-4 py-3">
+                    <div className={`w-10 h-10 rounded-lg overflow-hidden flex items-center justify-center shrink-0 ${item!.activite === 'superette' ? 'bg-teal-50 text-teal-600' : 'bg-sand-100 text-sand-400'}`}>
+                      {item!.imageUrl ? (
+                        <img src={item!.imageUrl} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <Icon icon={item!.activite === 'superette' ? getSuperetteIcon(item!.categorieLabel || '') : getProductIcon(item!.nom)} className="text-lg" />
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-sand-900 truncate uppercase">{produit!.nom}</div>
-                      <div className="text-xs text-sand-500 tabular-nums">{prixDe(produit!).toLocaleString('fr-FR')} F</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-medium text-sand-900 truncate uppercase">{item!.nom}</span>
+                        {item!.activite === 'superette' && (
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 shrink-0">
+                            Sup.
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-sand-500 tabular-nums">{item!.prix.toLocaleString('fr-FR')} F</div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      <button onClick={() => setQty(produit!.id, qty - 1)} className="w-7 h-7 rounded-lg border border-sand-200 text-sand-600 hover:bg-sand-100 flex items-center justify-center"><Icon icon="mdi:minus" /></button>
+                      <button onClick={() => setQty(item!.cartKey, qty - 1)} className="w-7 h-7 rounded-lg border border-sand-200 text-sand-600 hover:bg-sand-100 flex items-center justify-center"><Icon icon="mdi:minus" /></button>
                       <span className="w-6 text-center text-sm font-medium text-sand-900 tabular-nums">{qty}</span>
-                      <button onClick={() => setQty(produit!.id, qty + 1)} className="w-7 h-7 rounded-lg border border-sand-200 text-sand-600 hover:bg-sand-100 flex items-center justify-center"><Icon icon="mdi:plus" /></button>
+                      <button onClick={() => setQty(item!.cartKey, qty + 1)} className="w-7 h-7 rounded-lg border border-sand-200 text-sand-600 hover:bg-sand-100 flex items-center justify-center"><Icon icon="mdi:plus" /></button>
                     </div>
                   </div>
                 ))}

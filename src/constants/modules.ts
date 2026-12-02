@@ -16,6 +16,7 @@ export const APP_MODULES: Module[] = [
   { id: 'livraison', name: 'Livraisons', href: '/livraison', icon: 'lucide:truck' },
   { id: 'retours', name: 'Retours Clients', href: '/retours', icon: 'mdi:keyboard-return' },
   { id: 'boutique', name: 'Boutique', href: '/boutique', icon: 'mdi:store' },
+  { id: 'superette', name: 'Supérette', href: '/superette', icon: 'mdi:shopping-outline' },
   { id: 'facturation', name: 'Facturation', href: '/facturation', icon: 'mdi:file-document' },
   { id: 'stocks', name: 'Stocks', href: '/stocks', icon: 'mdi:warehouse' },
   { id: 'depenses', name: 'Dépenses', href: '/depenses', icon: 'mdi:cash-multiple' },

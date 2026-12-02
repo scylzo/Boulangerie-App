@@ -111,6 +111,16 @@ export const DepenseList: React.FC<DepenseListProps> = ({ onEdit, onDeleteStock,
                       <Tag size={12} className="mr-1" />
                       {depense.categorie}
                     </span>
+                    {depense.activite === 'superette' && (
+                      <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200">
+                        Supérette
+                      </span>
+                    )}
+                    {depense.activite === 'commun' && (
+                      <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        Commun
+                      </span>
+                    )}
                   </td>
                   <td className="px-6 py-4">
                     <div className="text-sm text-sand-900 font-medium">{depense.description}</div>

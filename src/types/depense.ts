@@ -13,11 +13,14 @@ export type CategorieDepense =
     | 'Transport'
     | 'Divers';
 
+export type ActiviteDepense = 'boulangerie' | 'superette' | 'commun';
+
 export interface Depense {
     id: string;
     date: Date;
     montant: number; // En FCFA
     categorie: CategorieDepense;
+    activite?: ActiviteDepense; // Défaut: 'boulangerie' si non renseigné
     description: string;
     intrant?: string; // Nom de l'intrant spécifique (ex: Farine, Levure, Huile, etc.)
     fournisseur?: string; // Nom du fournisseur ou station service

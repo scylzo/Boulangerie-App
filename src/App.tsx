@@ -16,6 +16,7 @@ const VueBoulanger = lazy(() => import('./pages/production/VueBoulanger').then(m
 const PageLivraison = lazy(() => import('./pages/livraison/PageLivraison').then(m => ({ default: m.PageLivraison })));
 const SaisieRetours = lazy(() => import('./pages/livraison/SaisieRetours').then(m => ({ default: m.SaisieRetours })));
 const PageBoutique = lazy(() => import('./pages/boutique/PageBoutique').then(m => ({ default: m.PageBoutique })));
+const GestionSuperette = lazy(() => import('./pages/superette/GestionSuperette').then(m => ({ default: m.GestionSuperette })));
 const RapportJournalier = lazy(() => import('./pages/rapport/RapportJournalier').then(m => ({ default: m.RapportJournalier })));
 const GestionProduits = lazy(() => import('./pages/admin/GestionProduits').then(m => ({ default: m.GestionProduits })));
 const GestionClients = lazy(() => import('./pages/admin/GestionClients').then(m => ({ default: m.GestionClients })));
@@ -155,6 +156,12 @@ function App() {
         <Route path="/boutique" element={
           <ProtectedRoute>
             <PageBoutique />
+          </ProtectedRoute>
+        } />
+
+        <Route path="/superette" element={
+          <ProtectedRoute>
+            <GestionSuperette />
           </ProtectedRoute>
         } />
 

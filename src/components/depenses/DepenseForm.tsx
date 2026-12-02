@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useDepenseStore } from '../../store/depenseStore';
 import { useStockStore } from '../../store/stockStore';
 import { useAuthStore } from '../../store';
-import type { CategorieDepense, Depense } from '../../types/depense';
+import type { CategorieDepense, Depense, ActiviteDepense } from '../../types/depense';
 import { X, Plus, Loader2, Save, ChevronDown, ChevronUp, Fuel, Users, Zap, Droplet, Wrench, Snowflake, Egg, Package } from 'lucide-react';
 
 interface DepenseFormProps {
@@ -51,6 +51,7 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [formData, setFormData] = useState({
     categorie: (initialData?.categorie && initialData.categorie !== 'Intrants' ? initialData.categorie : 'Carburant Véhicule') as CategorieDepense,
+    activite: (initialData?.activite || 'boulangerie') as ActiviteDepense,
     montant: initialData?.montant ? initialData.montant.toString() : '',
     moyenPaiement: initialData?.moyenPaiement || ('Especes' as 'Especes' | 'Mobile Money' | 'Virement' | 'Cheque'),
     description: initialData?.description || '',
@@ -70,6 +71,7 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
     try {
       const commonData = {
         categorie: formData.categorie,
+        activite: formData.activite,
         montant: Number(formData.montant),
         moyenPaiement: formData.moyenPaiement,
         description: formData.description.trim() || formData.categorie,
@@ -112,6 +114,35 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
+          {/* Activité concernée : Boulangerie / Supérette / Commun */}
+          <div>
+            <label className="block text-xs font-semibold text-sand-600 uppercase tracking-wider mb-1.5">
+              Activité concernée
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([
+                { id: 'boulangerie' as const, label: 'Boulangerie' },
+                { id: 'superette' as const, label: 'Supérette' },
+                { id: 'commun' as const, label: 'Commun' },
+              ]).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFormData(prev => ({ ...prev, activite: opt.id }))}
+                  className={`py-1.5 px-2.5 rounded-xl text-xs font-semibold border transition-all ${
+                    formData.activite === opt.id
+                      ? opt.id === 'superette'
+                        ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
+                        : 'bg-sand-900 text-white border-sand-900 shadow-xs'
+                      : 'bg-sand-50 text-sand-700 border-sand-200 hover:bg-sand-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Sélection rapide de catégorie */}
           <div>
             <label className="block text-xs font-semibold text-sand-600 uppercase tracking-wider mb-2">

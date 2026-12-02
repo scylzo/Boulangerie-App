@@ -5,6 +5,7 @@ import { formaterQuantite, getParametresRendement, calculerRendementTheoriquePar
 import type { MouvementStock, MatierePremiere } from '../../types/stock';
 import type { Depense } from '../../types/depense';
 import type { ProgrammeProduction } from '../../types/production';
+import type { MouvementSuperette } from '../../types/superette';
 
 interface TableauBordFinanceSimpleProps {
   periode: { debut: string; fin: string };
@@ -16,6 +17,10 @@ interface TableauBordFinanceSimpleProps {
   mouvements: MouvementStock[];
   matieres: MatierePremiere[];
   programmes: ProgrammeProduction[];
+  activiteFiltre?: 'global' | 'boulangerie' | 'superette';
+  caSuperette?: number;
+  coutMarchandisesSuperette?: number;
+  mouvementsSuperette?: MouvementSuperette[];
   onRefresh?: () => void;
 }
 
@@ -28,7 +33,11 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
   depenses,
   mouvements,
   matieres,
-  programmes
+  programmes,
+  activiteFiltre = 'global',
+  caSuperette = 0,
+  coutMarchandisesSuperette = 0,
+  mouvementsSuperette = []
 }) => {
   const [ongletDetail, setOngletDetail] = useState<'aucun' | 'matieres' | 'depenses'>('aucun');
 
@@ -70,8 +79,14 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
   };
 
   // 1. VENTES
-  const totalVentes = caBoutiquePos + caLivraison;
-  const creancesEnAttente = Math.max(0, caLivraison - caLivraisonEncaisse);
+  const caBoulangerieCaisse = activiteFiltre === 'global'
+    ? Math.max(0, caBoutiquePos - caSuperette)
+    : activiteFiltre === 'boulangerie'
+      ? caBoutiquePos
+      : 0;
+  const caLivraisonActif = activiteFiltre === 'superette' ? 0 : caLivraison;
+  const totalVentes = caBoutiquePos + caLivraisonActif;
+  const creancesEnAttente = Math.max(0, caLivraisonActif - (activiteFiltre === 'superette' ? 0 : caLivraisonEncaisse));
 
   // 2. PRODUCTION & SACS PÉTRIS (uniquement les journées clôturées avec sacs pétris > 0)
   const { totalPains, sacsFarinePetris, nbJoursRendement } = useMemo(() => {
@@ -157,6 +172,31 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
     };
   }, [mouvements, matieres, debutDate, finDate]);
 
+  // 3b. DÉTAIL MARCHANDISES SUPÉRETTE VENDUES
+  const detailSuperette = useMemo(() => {
+    const detail: Record<string, { quantite: number; cout: number; ventes: number }> = {};
+    mouvementsSuperette.forEach(mvt => {
+      const d = new Date(mvt.date);
+      if (d >= debutDate && d <= finDate && mvt.type === 'vente') {
+        const nom = mvt.articleNom || 'Article';
+        if (!detail[nom]) {
+          detail[nom] = { quantite: 0, cout: 0, ventes: 0 };
+        }
+        detail[nom].quantite += Math.abs(mvt.quantite);
+        detail[nom].cout += mvt.coutAchatTotal ?? (Math.abs(mvt.quantite) * (mvt.prixAchatUnitaire || 0));
+        detail[nom].ventes += mvt.montantTotal || 0;
+      }
+    });
+    return detail;
+  }, [mouvementsSuperette, debutDate, finDate]);
+
+  const totalCoutsMatieresMarchandises =
+    activiteFiltre === 'boulangerie'
+      ? totalMatieres
+      : activiteFiltre === 'superette'
+        ? coutMarchandisesSuperette
+        : totalMatieres + coutMarchandisesSuperette;
+
   // 4. DÉPENSES OPÉRATIONNELLES (CHARGES)
   const { coutGasoil, coutSalaires, coutEnergie, totalDepenses, depensesParCat } = useMemo(() => {
     let gasoil = 0;
@@ -202,9 +242,11 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
   }, [depenses, debutDate, finDate]);
 
   // 5. BÉNÉFICE NET
-  const beneficeNet = totalVentes - totalMatieres - totalDepenses;
+  const beneficeNet = totalVentes - totalCoutsMatieresMarchandises - totalDepenses;
   const tauxMarge = totalVentes > 0 ? (beneficeNet / totalVentes) * 100 : 0;
   const estRentable = beneficeNet >= 0;
+  const margeBruteSuperette = caSuperette - coutMarchandisesSuperette;
+  const tauxMargeBruteSuperette = caSuperette > 0 ? (margeBruteSuperette / caSuperette) * 100 : 0;
 
   return (
     <div className="space-y-6">
@@ -266,52 +308,114 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-sand-100 text-xs text-sand-600 space-y-1">
-            <div className="flex justify-between">
-              <span>Boutique (Caisse) :</span>
-              <strong className="text-sand-900">{formatCurrency(caBoutiquePos)}</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>Livraisons clients :</span>
-              <strong className="text-sand-900">{formatCurrency(caLivraison)}</strong>
-            </div>
+            {activiteFiltre === 'superette' ? (
+              <div className="flex justify-between">
+                <span>Caisse Supérette :</span>
+                <strong className="text-sand-900">{formatCurrency(caSuperette)}</strong>
+              </div>
+            ) : activiteFiltre === 'global' ? (
+              <>
+                <div className="flex justify-between">
+                  <span>Boulangerie (Caisse) :</span>
+                  <strong className="text-sand-900">{formatCurrency(caBoulangerieCaisse)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Supérette (Caisse) :</span>
+                  <strong className="text-emerald-700">{formatCurrency(caSuperette)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Livraisons clients :</span>
+                  <strong className="text-sand-900">{formatCurrency(caLivraisonActif)}</strong>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex justify-between">
+                  <span>Boutique (Caisse) :</span>
+                  <strong className="text-sand-900">{formatCurrency(caBoutiquePos)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Livraisons clients :</span>
+                  <strong className="text-sand-900">{formatCurrency(caLivraisonActif)}</strong>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
-        {/* CARTE 2 : MATIÈRES CONSOMMÉES */}
+        {/* CARTE 2 : MATIÈRES CONSOMMÉES / MARCHANDISES */}
         <div className="bg-white rounded-2xl shadow-card border border-sand-200 p-5 relative overflow-hidden flex flex-col justify-between">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-sand-500 truncate">
-                  Matières consommées
+                  {activiteFiltre === 'superette'
+                    ? 'Coût d\'achat marchandises'
+                    : activiteFiltre === 'global'
+                      ? 'Matières & Marchandises'
+                      : 'Matières consommées'}
                 </span>
                 <span
                   className="text-sand-400 hover:text-sand-600 cursor-help shrink-0"
-                  title="Quantités consommées au fournil × prix unitaire moyen (module Stock)."
+                  title={
+                    activiteFiltre === 'superette'
+                      ? 'Coût d\'achat (PMP) des articles supérette vendus sur la période.'
+                      : 'Quantités consommées au fournil (module Stock) + coût d\'achat des articles supérette vendus.'
+                  }
                 >
                   <Icon icon="mdi:information-outline" className="w-3.5 h-3.5" />
                 </span>
               </div>
               <div className="w-8 h-8 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                <Icon icon="mdi:wheat" className="w-5 h-5" />
+                <Icon icon={activiteFiltre === 'superette' ? 'mdi:shopping-outline' : 'mdi:wheat'} className="w-5 h-5" />
               </div>
             </div>
             <div className="text-2xl sm:text-3xl font-extrabold text-amber-900 tracking-tight">
-              {formatCurrency(totalMatieres)}
+              {formatCurrency(totalCoutsMatieresMarchandises)}
             </div>
             <p className="text-[11px] text-amber-700 font-medium">
-              Source : Stock (Consommations)
+              {activiteFiltre === 'superette'
+                ? 'Source : Stock Supérette (Ventes)'
+                : activiteFiltre === 'global'
+                  ? 'Source : Stock Fournil & Supérette'
+                  : 'Source : Stock (Consommations)'}
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-sand-100 text-xs text-sand-600 space-y-1">
-            <div className="flex justify-between">
-              <span>Farine consommée :</span>
-              <strong className="text-sand-900">{formatCurrency(coutFarine)}</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>Levure, améliorant & sel :</span>
-              <strong className="text-sand-900">{formatCurrency(coutIngredients)}</strong>
-            </div>
+            {activiteFiltre === 'superette' ? (
+              <>
+                <div className="flex justify-between">
+                  <span>Marge brute supérette :</span>
+                  <strong className="text-emerald-700">{formatCurrency(margeBruteSuperette)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Taux marge brute :</span>
+                  <strong className="text-sand-900">{tauxMargeBruteSuperette.toFixed(1)}%</strong>
+                </div>
+              </>
+            ) : activiteFiltre === 'global' ? (
+              <>
+                <div className="flex justify-between">
+                  <span>Matières boulangerie :</span>
+                  <strong className="text-sand-900">{formatCurrency(totalMatieres)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Marchandises supérette :</span>
+                  <strong className="text-sand-900">{formatCurrency(coutMarchandisesSuperette)}</strong>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex justify-between">
+                  <span>Farine consommée :</span>
+                  <strong className="text-sand-900">{formatCurrency(coutFarine)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Levure, améliorant &amp; sel :</span>
+                  <strong className="text-sand-900">{formatCurrency(coutIngredients)}</strong>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -387,7 +491,53 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
         </div>
       </div>
 
-      {/* ── BAROMÈTRE DU BOULANGER : LES INDICATEURS DU QUOTIDIEN ── */}
+      {/* ── BAROMÈTRE : LES INDICATEURS DU QUOTIDIEN ── */}
+      {activiteFiltre === 'superette' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-white rounded-2xl shadow-card border border-sand-200 p-4 flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <Icon icon="mdi:shopping-outline" className="w-6 h-6" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-semibold text-sand-500 uppercase tracking-wide">
+                Marge brute Supérette
+              </p>
+              <div className="flex items-baseline gap-2 mt-0.5">
+                <span className="text-xl font-extrabold text-sand-900">
+                  {formatCurrency(margeBruteSuperette)}
+                </span>
+                <span className="text-xs font-semibold text-emerald-600">
+                  ({tauxMargeBruteSuperette.toFixed(1)}% du CA)
+                </span>
+              </div>
+              <p className="text-[11px] text-sand-500 mt-1">
+                Ventes caisse − coût d&apos;achat des articles vendus
+              </p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl shadow-card border border-sand-200 p-4 flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+              <Icon icon="mdi:package-variant-closed" className="w-6 h-6" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-semibold text-sand-500 uppercase tracking-wide">
+                Articles vendus sur la période
+              </p>
+              <div className="flex items-baseline gap-2 mt-0.5">
+                <span className="text-xl font-extrabold text-sand-900">
+                  {Object.values(detailSuperette).reduce((s, d) => s + d.quantite, 0)} unité(s)
+                </span>
+                <span className="text-xs text-sand-500">
+                  ({Object.keys(detailSuperette).length} réf.)
+                </span>
+              </div>
+              <p className="text-[11px] text-sand-500 mt-1">
+                Déstockage automatique via la Caisse POS
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Rendement Farine */}
         <div className="bg-white rounded-2xl shadow-card border border-sand-200 p-4 flex items-center gap-4">
@@ -464,6 +614,7 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
           </div>
         </div>
       </div>
+      )}
 
       {/* ── VOLETS DE DÉTAIL (RÉTRACTABLES) ────────────────────── */}
       <div className="bg-white rounded-2xl shadow-card border border-sand-200 p-4 space-y-4">
@@ -480,8 +631,14 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
                   : 'bg-sand-100 hover:bg-sand-200 text-sand-700'
               }`}
             >
-              <Icon icon="mdi:wheat" className="w-4 h-4" />
-              <span>Détail Matières consommées</span>
+              <Icon icon={activiteFiltre === 'superette' ? 'mdi:shopping-outline' : 'mdi:wheat'} className="w-4 h-4" />
+              <span>
+                {activiteFiltre === 'superette'
+                  ? 'Détail Marchandises vendues'
+                  : activiteFiltre === 'global'
+                    ? 'Détail Matières & Marchandises'
+                    : 'Détail Matières consommées'}
+              </span>
             </button>
             <button
               onClick={() => setOngletDetail(ongletDetail === 'depenses' ? 'aucun' : 'depenses')}
@@ -497,31 +654,64 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
           </div>
         </div>
 
-        {/* Détail Matières */}
+        {/* Détail Matières / Marchandises */}
         {ongletDetail === 'matieres' && (
-          <div className="space-y-3 pt-2">
-            <h4 className="text-sm font-bold text-sand-900">
-              Matières consommées sur la période ({Object.keys(detailMatieres).length} matière(s))
-            </h4>
-            {Object.keys(detailMatieres).length === 0 ? (
-              <p className="text-xs text-sand-500 py-4 text-center">
-                Aucune consommation enregistrée sur cette période. Déclarez vos consommations dans le module Stock.
-              </p>
-            ) : (
-              <div className="divide-y divide-sand-100">
-                {Object.entries(detailMatieres).map(([nom, info]) => (
-                  <div key={nom} className="py-2.5 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-bold text-sand-900">{nom}</span>
-                      <span className="text-sand-500 ml-2">
-                        ({formaterQuantite(info.quantite, info.unite)})
-                      </span>
-                    </div>
-                    <span className="font-extrabold text-sand-900">
-                      {formatCurrency(info.cout)}
-                    </span>
+          <div className="space-y-4 pt-2">
+            {activiteFiltre !== 'superette' && (
+              <div className="space-y-2">
+                <h4 className="text-sm font-bold text-sand-900">
+                  Matières consommées au fournil ({Object.keys(detailMatieres).length} matière(s))
+                </h4>
+                {Object.keys(detailMatieres).length === 0 ? (
+                  <p className="text-xs text-sand-500 py-3 text-center">
+                    Aucune consommation enregistrée sur cette période. Déclarez vos consommations dans le module Stock.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-sand-100">
+                    {Object.entries(detailMatieres).map(([nom, info]) => (
+                      <div key={nom} className="py-2.5 flex items-center justify-between text-xs">
+                        <div>
+                          <span className="font-bold text-sand-900">{nom}</span>
+                          <span className="text-sand-500 ml-2">
+                            ({formaterQuantite(info.quantite, info.unite)})
+                          </span>
+                        </div>
+                        <span className="font-extrabold text-sand-900">
+                          {formatCurrency(info.cout)}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
+              </div>
+            )}
+
+            {activiteFiltre !== 'boulangerie' && (
+              <div className="space-y-2">
+                <h4 className="text-sm font-bold text-sand-900">
+                  Marchandises Supérette vendues ({Object.keys(detailSuperette).length} référence(s))
+                </h4>
+                {Object.keys(detailSuperette).length === 0 ? (
+                  <p className="text-xs text-sand-500 py-3 text-center">
+                    Aucune vente Supérette enregistrée sur cette période.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-sand-100">
+                    {Object.entries(detailSuperette).map(([nom, info]) => (
+                      <div key={nom} className="py-2.5 flex items-center justify-between text-xs">
+                        <div>
+                          <span className="font-bold text-sand-900">{nom}</span>
+                          <span className="text-sand-500 ml-2">
+                            (×{info.quantite} · CA {formatCurrency(info.ventes)})
+                          </span>
+                        </div>
+                        <span className="font-extrabold text-sand-900">
+                          Coût {formatCurrency(info.cout)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

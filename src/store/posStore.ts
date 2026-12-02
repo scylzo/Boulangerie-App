@@ -11,6 +11,8 @@ export interface LigneTicket {
   nom: string;
   prixUnitaire: number;
   quantite: number;
+  activite?: 'boulangerie' | 'superette'; // Défaut: 'boulangerie'
+  prixAchat?: number; // Coût d'achat unitaire (articles Supérette)
 }
 
 export interface TicketPOS {

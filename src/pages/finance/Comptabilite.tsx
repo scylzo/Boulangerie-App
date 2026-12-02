@@ -7,6 +7,7 @@ import { useDepenseStore } from '../../store/depenseStore';
 import { useFacturationStore } from '../../store/facturationStore';
 import { useBoutiqueStore } from '../../store/boutiqueStore';
 import { usePosStore } from '../../store/posStore';
+import { useSuperetteStore } from '../../store/superetteStore';
 import { useReferentielStore } from '../../store/referentielStore';
 import { DonutChart } from '../../components/ui';
 import { Modal } from '../../components/ui/Modal';
@@ -45,6 +46,7 @@ export const Comptabilite: React.FC = () => {
     const navigate = useNavigate();
     // 2 vues : 'simple' (Bilan & Résultat) et 'tresorerie' (Trésorerie & Caisse)
     const [vue, setVue] = useState<'simple' | 'tresorerie'>('simple');
+    const [activiteFiltre, setActiviteFiltre] = useState<'global' | 'boulangerie' | 'superette'>('global');
     const [showFormulaInfo, setShowFormulaInfo] = useState(false);
     const [programmes, setProgrammes] = useState<ProgrammeProduction[]>([]);
     const [isActualisant, setIsActualisant] = useState(false);
@@ -52,17 +54,23 @@ export const Comptabilite: React.FC = () => {
     const [stats, setStats] = useState({
         caBoutique: 0,
         caPos: 0,
+        caPosBoulangerie: 0,
+        caPosSuperette: 0,
         caLivraison: 0,            // facturé (TTC) — vue Marge
         caLivraisonEncaisse: 0,    // réellement réglé (montantRegle) — vue Trésorerie
         achatsMatieres: 0,         // matières consommées (stock × PMP) — vue Marge
+        coutMarchandisesSuperette: 0, // coût d'achat des articles supérette vendus — vue Marge
         achatsCash: 0,             // achats matières payés (mouvements 'achat') — vue Trésorerie
+        achatsCashSuperette: 0,    // réceptions achats supérette — vue Trésorerie
         autresCharges: 0,          // charges au prorata — vue Marge
         chargesCash: 0,            // dépenses payées (montant plein) — vue Trésorerie
         totalCouts: 0,
         depensesParCategorie: {} as Record<string, number>,       // prorata — vue Marge
         chargesCashParCategorie: {} as Record<string, number>,    // cash — vue Trésorerie
         detailMatieres: {} as Record<string, number>,
-        posParMode: { espece: 0, om: 0, wave: 0 } as Record<'espece' | 'om' | 'wave', number>,   // encaissements POS par moyen
+        posParMode: { espece: 0, om: 0, wave: 0 } as Record<'espece' | 'om' | 'wave', number>,   // encaissements POS par moyen (Global)
+        posParModeBoul: { espece: 0, om: 0, wave: 0 } as Record<'espece' | 'om' | 'wave', number>,
+        posParModeSup: { espece: 0, om: 0, wave: 0 } as Record<'espece' | 'om' | 'wave', number>,
         factParMode: { espece: 0, om: 0, wave: 0 } as Record<'espece' | 'om' | 'wave', number>,  // règlements factures par moyen
         encaissementsDetail: { espece: [], om: [], wave: [] } as Record<'espece' | 'om' | 'wave', EncaissEntry[]>, // détail par moyen (qui/quand)
         loading: false
@@ -77,6 +85,11 @@ export const Comptabilite: React.FC = () => {
     const { getTicketsPeriode } = usePosStore();
     const { clients, chargerClients } = useReferentielStore();
     const { chargerDonnees: chargerStock, mouvements, matieres } = useStockStore();
+    const {
+        chargerDonnees: chargerSuperette,
+        articles: articlesSuperette,
+        mouvements: mouvementsSuperette
+    } = useSuperetteStore();
 
     // Charger les données au montage et quand la période change (affichage direct à 0ms via Zustand)
     useEffect(() => {
@@ -85,19 +98,51 @@ export const Comptabilite: React.FC = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [periode.debut, periode.fin]);
 
-    // Recalculer les stats quand les données des stores changent
+    // Recalculer les stats quand les données des stores ou le filtre activité changent
     useEffect(() => {
         calculerStats();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [factures, depenses, mouvements, matieres]);
+    }, [factures, depenses, mouvements, matieres, mouvementsSuperette, activiteFiltre]);
 
-    // ── Calculs dérivés selon la vue active ────────────────────────────
+    // Filtre des dépenses selon l'activité sélectionnée (boulangerie par défaut pour les anciennes dépenses)
+    const depensesFiltreesActivite = React.useMemo(() => {
+        return depenses.filter(d => {
+            const act = d.activite || 'boulangerie';
+            if (activiteFiltre === 'global') return true;
+            if (activiteFiltre === 'boulangerie') return act === 'boulangerie' || act === 'commun';
+            return act === 'superette';
+        });
+    }, [depenses, activiteFiltre]);
+
+    // ── Calculs dérivés selon la vue active et l'activité ─────────────
     const estTreso = vue === 'tresorerie';
-    const caBoutiquePos = stats.caBoutique + stats.caPos;
+    const caBoutiqueBoul = stats.caBoutique + stats.caPosBoulangerie;
+    const caBoutiquePos =
+        activiteFiltre === 'global'
+            ? caBoutiqueBoul + stats.caPosSuperette
+            : activiteFiltre === 'boulangerie'
+                ? caBoutiqueBoul
+                : stats.caPosSuperette;
 
-    // Valeurs affichées (basculent selon la vue)
-    const caLivraisonAffiche = estTreso ? stats.caLivraisonEncaisse : stats.caLivraison;
-    const matieresAffiche = estTreso ? stats.achatsCash : stats.achatsMatieres;
+    // Valeurs affichées (basculent selon la vue et l'activité)
+    const caLivraisonActif = activiteFiltre === 'superette' ? 0 : stats.caLivraison;
+    const caLivraisonEncaisseActif = activiteFiltre === 'superette' ? 0 : stats.caLivraisonEncaisse;
+    const caLivraisonAffiche = estTreso ? caLivraisonEncaisseActif : caLivraisonActif;
+
+    const achatsCashActif =
+        activiteFiltre === 'global'
+            ? stats.achatsCash + stats.achatsCashSuperette
+            : activiteFiltre === 'boulangerie'
+                ? stats.achatsCash
+                : stats.achatsCashSuperette;
+    const achatsMatieresActif =
+        activiteFiltre === 'global'
+            ? stats.achatsMatieres + stats.coutMarchandisesSuperette
+            : activiteFiltre === 'boulangerie'
+                ? stats.achatsMatieres
+                : stats.coutMarchandisesSuperette;
+
+    const matieresAffiche = estTreso ? achatsCashActif : achatsMatieresActif;
     const chargesAffiche = estTreso ? stats.chargesCash : stats.autresCharges;
     const chargesParCategAffiche = estTreso ? stats.chargesCashParCategorie : stats.depensesParCategorie;
     const detailMatieresAffiche: Record<string, number> = estTreso ? {} : stats.detailMatieres;
@@ -108,13 +153,23 @@ export const Comptabilite: React.FC = () => {
     const marge = totalRecettes > 0 ? (resultat / totalRecettes) * 100 : 0;
 
     // Écart Marge ↔ Trésorerie (créances + décalage achats/conso), pour info
-    const ecartMargeTreso = (stats.caLivraison - stats.caLivraisonEncaisse);
+    const ecartMargeTreso = (caLivraisonActif - caLivraisonEncaisseActif);
 
     // Encaissements réels par moyen de paiement (POS + règlements factures)
+    const posModeActif =
+        activiteFiltre === 'global'
+            ? stats.posParMode
+            : activiteFiltre === 'boulangerie'
+                ? stats.posParModeBoul
+                : stats.posParModeSup;
+    const factModeActif = activiteFiltre === 'superette'
+        ? { espece: 0, om: 0, wave: 0 }
+        : stats.factParMode;
+
     const encaissementsParMode = {
-        espece: stats.posParMode.espece + stats.factParMode.espece,
-        om: stats.posParMode.om + stats.factParMode.om,
-        wave: stats.posParMode.wave + stats.factParMode.wave,
+        espece: posModeActif.espece + factModeActif.espece,
+        om: posModeActif.om + factModeActif.om,
+        wave: posModeActif.wave + factModeActif.wave,
     };
     const totalEncaisseMode = encaissementsParMode.espece + encaissementsParMode.om + encaissementsParMode.wave;
 
@@ -137,13 +192,15 @@ export const Comptabilite: React.FC = () => {
             if (clients.length === 0) chargerClients().catch(() => {});
 
             const doitChargerStock = forceStock || matieres.length === 0 || mouvements.length === 0;
+            const doitChargerSuperette = forceStock || articlesSuperette.length === 0 || mouvementsSuperette.length === 0;
 
             // Chargement parallèle des sources indispensables
-            const [caBoutique, , , , tickets] = await Promise.all([
+            const [caBoutique, , , , , tickets] = await Promise.all([
                 getVentesPeriode(debut, fin).catch(err => { console.warn('Erreur ventes boutique:', err); return 0; }),
                 chargerFactures(debut, fin).catch(err => { console.warn('Erreur factures:', err); }),
                 chargerDepenses(debut, fin).catch(err => { console.warn('Erreur dépenses:', err); }),
                 (doitChargerStock ? chargerStock() : Promise.resolve()).catch(err => { console.warn('Erreur stock:', err); }),
+                (doitChargerSuperette ? chargerSuperette() : Promise.resolve()).catch(err => { console.warn('Erreur supérette:', err); }),
                 getTicketsPeriode(debut, fin).catch(err => { console.warn('Erreur tickets POS:', err); return []; })
             ]);
 
@@ -166,19 +223,47 @@ export const Comptabilite: React.FC = () => {
             const dateTicket = (t: any): Date => (t.createdAt?.toDate ? t.createdAt.toDate() : new Date(t.createdAt));
 
             const posParMode: Record<'espece' | 'om' | 'wave', number> = { espece: 0, om: 0, wave: 0 };
+            const posParModeBoul: Record<'espece' | 'om' | 'wave', number> = { espece: 0, om: 0, wave: 0 };
+            const posParModeSup: Record<'espece' | 'om' | 'wave', number> = { espece: 0, om: 0, wave: 0 };
             const factParMode: Record<'espece' | 'om' | 'wave', number> = { espece: 0, om: 0, wave: 0 };
             const detail: Record<'espece' | 'om' | 'wave', EncaissEntry[]> = { espece: [], om: [], wave: [] };
+            let caPosBoulangerie = 0;
+            let caPosSuperette = 0;
 
-            // Caisse (POS) : chaque ticket → qui (vendeur) / quand
+            // Caisse (POS) : chaque ticket → ventilation Boulangerie / Supérette
             (tickets || []).forEach(t => {
                 const m = t.modePaiement as 'espece' | 'om' | 'wave';
                 if (m !== 'espece' && m !== 'om' && m !== 'wave') return;
-                posParMode[m] += (t.total || 0);
+                const totalTicket = t.total || 0;
+
+                // Ventilation par activité selon les lignes du ticket (rétrocompatible)
+                const lignes = t.lignes || [];
+                const brutSup = lignes
+                    .filter(l => l.activite === 'superette')
+                    .reduce((s, l) => s + (l.prixUnitaire || 0) * (l.quantite || 0), 0);
+                const brutBoul = lignes
+                    .filter(l => l.activite !== 'superette')
+                    .reduce((s, l) => s + (l.prixUnitaire || 0) * (l.quantite || 0), 0);
+                const brutTotal = brutSup + brutBoul;
+
+                let partSup = 0;
+                let partBoul = totalTicket;
+                if (brutSup > 0 && brutTotal > 0) {
+                    partSup = Math.round(totalTicket * (brutSup / brutTotal));
+                    partBoul = totalTicket - partSup;
+                }
+
+                caPosBoulangerie += partBoul;
+                caPosSuperette += partSup;
+                posParMode[m] += totalTicket;
+                posParModeBoul[m] += partBoul;
+                posParModeSup[m] += partSup;
+
                 detail[m].push({
                     source: 'caisse',
                     label: t.vendeur || 'Caisse',
-                    ref: `Ticket n°${t.numero}${t.type === 'retour' ? ' · retour' : ''}`,
-                    montant: t.total || 0,
+                    ref: `Ticket n°${t.numero}${partSup > 0 && partBoul === 0 ? ' · Supérette' : partSup > 0 ? ' · Mixte' : ''}${t.type === 'retour' ? ' · retour' : ''}`,
+                    montant: totalTicket,
                     date: dateTicket(t),
                 });
             });
@@ -221,7 +306,20 @@ export const Comptabilite: React.FC = () => {
 
             const caPos = posParMode.espece + posParMode.om + posParMode.wave;
 
-            setStats(prev => ({ ...prev, loading: false, caBoutique: caBoutique || 0, caPos, posParMode, factParMode, caLivraisonEncaisse, encaissementsDetail: detail }));
+            setStats(prev => ({
+                ...prev,
+                loading: false,
+                caBoutique: caBoutique || 0,
+                caPos,
+                caPosBoulangerie,
+                caPosSuperette,
+                posParMode,
+                posParModeBoul,
+                posParModeSup,
+                factParMode,
+                caLivraisonEncaisse,
+                encaissementsDetail: detail
+            }));
             setTimeout(() => calculerStats(), 0);
         } catch (e) {
             console.error("Erreur calcul compta:", e);
@@ -316,17 +414,47 @@ export const Comptabilite: React.FC = () => {
         });
 
 
-        // 3. COUTS : CHARGES EXTERNES (Dépenses Classiques)
+        // 2b. COÛTS SUPÉRETTE (Coût d'achat des marchandises vendues + Achats cash)
+        let coutMarchandisesSuperette = 0;
+        let achatsCashSuperette = 0;
+        mouvementsSuperette.forEach(mvt => {
+            const dateMvt = new Date(mvt.date);
+            if (dateMvt >= debut && dateMvt <= fin) {
+                if (mvt.type === 'vente') {
+                    coutMarchandisesSuperette +=
+                        mvt.coutAchatTotal ?? (Math.abs(mvt.quantite) * (mvt.prixAchatUnitaire || 0));
+                } else if (mvt.type === 'achat') {
+                    achatsCashSuperette += mvt.montantTotal || 0;
+                }
+            }
+        });
+
+        // 3. COUTS : CHARGES EXTERNES (Dépenses Classiques filtrées par activité)
+        const correspondActivite = (d: typeof depenses[0]) => {
+            const act = d.activite || 'boulangerie';
+            if (activiteFiltre === 'global') return true;
+            if (activiteFiltre === 'boulangerie') return act === 'boulangerie' || act === 'commun';
+            return act === 'superette';
+        };
+
         // On exclut strictement la catégorie 'Intrants' car elle est gérée par le stock ci-dessus
         // On exclut aussi 'Carburant Four' s'il est géré en stock maintenant.
-        // La logique utilisateur est "plus de dépense intrant". Donc on filtre tout ce qui est Intrant.
-        const statsCouts = getDepensesProRata(debut, fin);
-        // Record<string> pour pouvoir omettre des clés historiques ('Carburant Four') hors du type
-        const depensesParCategorie: Record<string, number> = { ...statsCouts.parCategorie };
+        const estIntrant = (cat: string) => cat === 'Intrants' || cat === 'Carburant Four';
 
-        // SUPPRESSION DES INTRANTS + CARBURANT FOUR (données historiques) pour éviter doublon
-        // Ces coûts sont déjà comptés via la consommation de stock (matières). On les ignore ici.
-        const { Intrants: _ignored, 'Carburant Four': _carburantFour, ...depensesFiltrees } = depensesParCategorie;
+        const depensesFiltrees: Record<string, number> = {};
+        if (activiteFiltre === 'global') {
+            const statsCouts = getDepensesProRata(debut, fin);
+            Object.entries(statsCouts.parCategorie).forEach(([cat, val]) => {
+                if (!estIntrant(cat)) depensesFiltrees[cat] = val;
+            });
+        } else {
+            depenses.forEach(d => {
+                const dd = new Date(d.date);
+                if (dd >= debut && dd <= fin && !estIntrant(d.categorie as string) && correspondActivite(d)) {
+                    depensesFiltrees[d.categorie] = (depensesFiltrees[d.categorie] || 0) + d.montant;
+                }
+            });
+        }
 
         const totalChargesExternes = Object.values(depensesFiltrees).reduce((acc, curr) => acc + curr, 0);
 
@@ -347,12 +475,11 @@ export const Comptabilite: React.FC = () => {
         }, 0);
 
         // Décaissements charges : dépenses payées (montant plein, à la date de paiement, hors Intrants/Carburant Four)
-        const estIntrant = (cat: string) => cat === 'Intrants' || cat === 'Carburant Four';
         const chargesCashParCategorie: Record<string, number> = {};
         let chargesCash = 0;
         depenses.forEach(d => {
             const dd = new Date(d.date);
-            if (dd >= debut && dd <= fin && !estIntrant(d.categorie as string)) {
+            if (dd >= debut && dd <= fin && !estIntrant(d.categorie as string) && correspondActivite(d)) {
                 chargesCash += d.montant;
                 chargesCashParCategorie[d.categorie] = (chargesCashParCategorie[d.categorie] || 0) + d.montant;
             }
@@ -363,7 +490,9 @@ export const Comptabilite: React.FC = () => {
             caLivraison,
             totalCouts,
             achatsMatieres: coutMatieresConsommees, // On remplace sémantiquement "Achats" par "Consommation"
+            coutMarchandisesSuperette,
             achatsCash,
+            achatsCashSuperette,
             autresCharges: totalChargesExternes,
             chargesCash,
             depensesParCategorie: depensesFiltrees,
@@ -668,19 +797,58 @@ export const Comptabilite: React.FC = () => {
                 {/* Sélecteur de vue : Bilan & Résultat / Trésorerie & Caisse */}
                 <div className="bg-white rounded-2xl shadow-card border border-sand-200 p-3 sm:p-4 space-y-3 overflow-hidden">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center p-1 rounded-xl bg-sand-100 border border-sand-200 overflow-x-auto max-w-full no-scrollbar gap-1">
-                            <button
-                                onClick={() => { setVue('simple'); setShowFormulaInfo(false); }}
-                                className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 ${vue === 'simple' ? 'bg-terracotta-600 text-white shadow-sm' : 'text-sand-600 hover:text-sand-900'}`}
-                            >
-                                <Icon icon="mdi:view-dashboard-outline" className="w-4 h-4" /> Bilan &amp; Résultat
-                            </button>
-                            <button
-                                onClick={() => { setVue('tresorerie'); setShowFormulaInfo(false); }}
-                                className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 ${vue === 'tresorerie' ? 'bg-success-600 text-white shadow-sm' : 'text-sand-600 hover:text-sand-900'}`}
-                            >
-                                <Coins size={15} /> Trésorerie &amp; Caisse
-                            </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex items-center p-1 rounded-xl bg-sand-100 border border-sand-200 overflow-x-auto max-w-full no-scrollbar gap-1">
+                                <button
+                                    onClick={() => { setVue('simple'); setShowFormulaInfo(false); }}
+                                    className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 ${vue === 'simple' ? 'bg-terracotta-600 text-white shadow-sm' : 'text-sand-600 hover:text-sand-900'}`}
+                                >
+                                    <Icon icon="mdi:view-dashboard-outline" className="w-4 h-4" /> Bilan &amp; Résultat
+                                </button>
+                                <button
+                                    onClick={() => { setVue('tresorerie'); setShowFormulaInfo(false); }}
+                                    className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 ${vue === 'tresorerie' ? 'bg-success-600 text-white shadow-sm' : 'text-sand-600 hover:text-sand-900'}`}
+                                >
+                                    <Coins size={15} /> Trésorerie &amp; Caisse
+                                </button>
+                            </div>
+
+                            {/* Filtre Activité : Global / Boulangerie / Supérette */}
+                            <div className="flex items-center p-1 rounded-xl bg-sand-100 border border-sand-200 gap-1">
+                                <button
+                                    onClick={() => setActiviteFiltre('global')}
+                                    className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+                                        activiteFiltre === 'global'
+                                            ? 'bg-sand-900 text-white shadow-sm'
+                                            : 'text-sand-600 hover:text-sand-900'
+                                    }`}
+                                >
+                                    <Icon icon="mdi:chart-donut" className="w-3.5 h-3.5" />
+                                    Global
+                                </button>
+                                <button
+                                    onClick={() => setActiviteFiltre('boulangerie')}
+                                    className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+                                        activiteFiltre === 'boulangerie'
+                                            ? 'bg-terracotta-600 text-white shadow-sm'
+                                            : 'text-sand-600 hover:text-sand-900'
+                                    }`}
+                                >
+                                    <Icon icon="mdi:bread-slice" className="w-3.5 h-3.5" />
+                                    Boulangerie
+                                </button>
+                                <button
+                                    onClick={() => setActiviteFiltre('superette')}
+                                    className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+                                        activiteFiltre === 'superette'
+                                            ? 'bg-emerald-600 text-white shadow-sm'
+                                            : 'text-sand-600 hover:text-sand-900'
+                                    }`}
+                                >
+                                    <Icon icon="mdi:shopping-outline" className="w-3.5 h-3.5" />
+                                    Supérette
+                                </button>
+                            </div>
                         </div>
 
                         {ecartMargeTreso > 0 && (
@@ -762,12 +930,16 @@ export const Comptabilite: React.FC = () => {
                         periode={periode}
                         onChangerPeriode={(debut, fin) => setPeriode({ debut, fin })}
                         caBoutiquePos={caBoutiquePos}
-                        caLivraison={stats.caLivraison}
-                        caLivraisonEncaisse={stats.caLivraisonEncaisse}
-                        depenses={depenses}
+                        caLivraison={caLivraisonActif}
+                        caLivraisonEncaisse={caLivraisonEncaisseActif}
+                        depenses={depensesFiltreesActivite}
                         mouvements={mouvements}
                         matieres={matieres}
                         programmes={programmes}
+                        activiteFiltre={activiteFiltre}
+                        caSuperette={stats.caPosSuperette}
+                        coutMarchandisesSuperette={stats.coutMarchandisesSuperette}
+                        mouvementsSuperette={mouvementsSuperette}
                         onRefresh={() => chargerDonnees(true)}
                     />
                 ) : (

@@ -7,7 +7,7 @@ import { DepenseForm } from '../../components/depenses/DepenseForm';
 import { DepenseList } from '../../components/depenses/DepenseList';
 import { FournisseurList } from '../../components/stock/FournisseurList';
 import { TrendingDown, Plus, Users, Wallet, FileText, RefreshCw } from 'lucide-react';
-import type { Depense, CategorieDepense } from '../../types/depense';
+import type { Depense, CategorieDepense, ActiviteDepense } from '../../types/depense';
 
 const CATEGORIES: CategorieDepense[] = [
   'Carburant Véhicule',
@@ -33,6 +33,7 @@ export const GestionDepenses: React.FC = () => {
     fin: new Date().toISOString().split('T')[0]
   });
   const [selectedCategory, setSelectedCategory] = useState<CategorieDepense | 'Toutes'>('Toutes');
+  const [selectedActivite, setSelectedActivite] = useState<ActiviteDepense | 'Toutes'>('Toutes');
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportConfig, setReportConfig] = useState({
     debut: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0],
@@ -62,6 +63,9 @@ export const GestionDepenses: React.FC = () => {
 
   const filteredDepenses = depenses.filter(d => {
     if (selectedCategory !== 'Toutes' && d.categorie !== selectedCategory) {
+      return false;
+    }
+    if (selectedActivite !== 'Toutes' && (d.activite || 'boulangerie') !== selectedActivite) {
       return false;
     }
 
@@ -327,6 +331,18 @@ export const GestionDepenses: React.FC = () => {
               <h3 className="text-sand-500 font-medium">Répartition par catégorie</h3>
 
               <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={selectedActivite}
+                  onChange={(e) => setSelectedActivite(e.target.value as ActiviteDepense | 'Toutes')}
+                  className="bg-sand-50 border border-sand-200 text-sand-700 text-xs rounded-lg px-2 py-1.5 outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600"
+                  title="Filtrer par activité"
+                >
+                  <option value="Toutes">Toutes activités</option>
+                  <option value="boulangerie">Boulangerie</option>
+                  <option value="superette">Supérette</option>
+                  <option value="commun">Commun</option>
+                </select>
+
                 <select
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value as CategorieDepense | 'Toutes')}
