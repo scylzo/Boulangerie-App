@@ -18,7 +18,7 @@ import { formatCurrency } from '../../utils/currency';
 
 export type ScanWorkflowMode = 'inventaire' | 'reception';
 
-const UNITES = ['pièce', 'bouteille', 'paquet', 'boîte', 'sachet', 'carton', 'kg', 'litre'];
+const UNITES = ['pièce', 'bouteille', 'canette', 'paquet', 'boîte', 'sachet', 'carton', 'kg', 'litre'];
 
 interface ScanWorkflowModalProps {
   isOpen: boolean;

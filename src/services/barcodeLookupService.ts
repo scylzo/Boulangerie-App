@@ -218,7 +218,8 @@ export function inferUniteFromConditionnement(conditionnement?: string, categori
   if (/\b(pack|carton)\b/.test(txt)) return 'carton';
   if (/\b(bouteille|btl|l|ml|cl)\b/.test(txt) && categorie === 'Boissons') return 'bouteille';
   if (/\b(sachet)\b/.test(txt)) return 'sachet';
-  if (/\b(bo[îi]te|canette|pot)\b/.test(txt)) return 'boîte';
+  if (/\b(canette)\b/.test(txt)) return 'canette';
+  if (/\b(bo[îi]te|pot)\b/.test(txt)) return 'boîte';
   if (/\b(paquet)\b/.test(txt)) return 'paquet';
   if (categorie === 'Boissons') return 'bouteille';
   return 'pièce';

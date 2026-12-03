@@ -14,7 +14,7 @@ import {
   type CategorieSuperette
 } from '../../types/superette';
 
-const UNITES = ['pièce', 'bouteille', 'paquet', 'boîte', 'sachet', 'carton', 'kg', 'litre'];
+const UNITES = ['pièce', 'bouteille', 'canette', 'paquet', 'boîte', 'sachet', 'carton', 'kg', 'litre'];
 
 /**
  * Redimensionne et compresse une photo produit (max 280x280) en Data URL légère
