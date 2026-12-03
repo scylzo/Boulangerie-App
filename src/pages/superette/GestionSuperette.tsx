@@ -189,6 +189,27 @@ export const GestionSuperette: React.FC = () => {
     setShowArticleModal(true);
   };
 
+  const openDuplicateArticle = (a: ArticleSuperette) => {
+    setEditingArticle(null);
+    setShowArticleScanner(false);
+    setFormArticle({
+      nom: `${a.nom} (variante)`,
+      codeBarres: '',
+      marque: a.marque || '',
+      conditionnement: a.conditionnement || '',
+      imageUrl: '',
+      categorie: a.categorie,
+      unite: a.unite,
+      unitesParCarton: a.unitesParCarton && a.unitesParCarton > 1 ? String(a.unitesParCarton) : '',
+      prixAchat: String(a.prixAchat),
+      prixVente: String(a.prixVente),
+      stockActuel: '0',
+      stockMinimum: String(a.stockMinimum),
+      active: true,
+    });
+    setShowArticleModal(true);
+  };
+
   const handleArticleBarcodeScan = async (barcode: string) => {
     setShowArticleScanner(false);
     setFormArticle(p => ({ ...p, codeBarres: barcode }));
@@ -621,6 +642,13 @@ export const GestionSuperette: React.FC = () => {
                               title="Ajuster le stock (Inventaire)"
                             >
                               <Icon icon="mdi:clipboard-check-outline" className="text-base" />
+                            </button>
+                            <button
+                              onClick={() => openDuplicateArticle(a)}
+                              className="p-1.5 rounded-lg text-sand-500 hover:text-teal-700 hover:bg-teal-50"
+                              title="Dupliquer pour créer une variante"
+                            >
+                              <Icon icon="mdi:content-copy" className="text-base" />
                             </button>
                             <button
                               onClick={() => openEditArticle(a)}
