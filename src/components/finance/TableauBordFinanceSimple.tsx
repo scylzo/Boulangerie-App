@@ -294,7 +294,11 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
                 </span>
                 <span
                   className="text-sand-400 hover:text-sand-600 cursor-help shrink-0"
-                  title="Total des ventes en boutique (caisse) + factures de livraison sur la période."
+                  title={
+                    activiteFiltre === 'superette'
+                      ? 'Total des ventes encaissées en caisse sur la période.'
+                      : 'Total des ventes en boutique (caisse) + factures de livraison sur la période.'
+                  }
                 >
                   <Icon icon="mdi:information-outline" className="w-3.5 h-3.5" />
                 </span>
@@ -429,13 +433,17 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
                 </span>
                 <span
                   className="text-sand-400 hover:text-sand-600 cursor-help shrink-0"
-                  title="Frais de fonctionnement : carburant, salaires, électricité, eau, glace, loyer, entretien (module Dépenses)."
+                  title={
+                    activiteFiltre === 'superette'
+                      ? 'Frais de fonctionnement : salaires, loyer, électricité, eau, entretien, divers (module Dépenses).'
+                      : 'Frais de fonctionnement : carburant, salaires, électricité, eau, glace, loyer, entretien (module Dépenses).'
+                  }
                 >
                   <Icon icon="mdi:information-outline" className="w-3.5 h-3.5" />
                 </span>
               </div>
               <div className="w-8 h-8 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-                <Icon icon="mdi:gas-station" className="w-5 h-5" />
+                <Icon icon={activiteFiltre === 'superette' ? 'mdi:cash-minus' : 'mdi:gas-station'} className="w-5 h-5" />
               </div>
             </div>
             <div className="text-2xl sm:text-3xl font-extrabold text-rose-900 tracking-tight">
@@ -446,14 +454,29 @@ export const TableauBordFinanceSimple: React.FC<TableauBordFinanceSimpleProps> =
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-sand-100 text-xs text-sand-600 space-y-1">
-            <div className="flex justify-between">
-              <span>Gasoil / Carburant :</span>
-              <strong className="text-sand-900">{formatCurrency(coutGasoil)}</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>Salaires & Énergie :</span>
-              <strong className="text-sand-900">{formatCurrency(coutSalaires + coutEnergie)}</strong>
-            </div>
+            {activiteFiltre === 'superette' ? (
+              <>
+                <div className="flex justify-between">
+                  <span>Salaires &amp; Énergie :</span>
+                  <strong className="text-sand-900">{formatCurrency(coutSalaires + coutEnergie)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Loyer &amp; Autres frais :</span>
+                  <strong className="text-sand-900">{formatCurrency(Math.max(0, totalDepenses - coutSalaires - coutEnergie))}</strong>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex justify-between">
+                  <span>Gasoil / Carburant :</span>
+                  <strong className="text-sand-900">{formatCurrency(coutGasoil)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Salaires &amp; Énergie :</span>
+                  <strong className="text-sand-900">{formatCurrency(coutSalaires + coutEnergie)}</strong>
+                </div>
+              </>
+            )}
           </div>
         </div>
 

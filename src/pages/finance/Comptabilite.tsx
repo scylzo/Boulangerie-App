@@ -49,6 +49,7 @@ export const Comptabilite: React.FC = () => {
     const hasBoulangerie = organization.modules.boulangerie;
     const hasSuperette = organization.modules.superette;
     const hasBothActivities = hasBoulangerie && hasSuperette;
+    const isSuperetteOnly = !hasBoulangerie && hasSuperette;
 
     // 2 vues : 'simple' (Bilan & Résultat) et 'tresorerie' (Trésorerie & Caisse)
     const [vue, setVue] = useState<'simple' | 'tresorerie'>('simple');
@@ -204,32 +205,38 @@ export const Comptabilite: React.FC = () => {
         fin.setHours(23, 59, 59, 999);
 
         try {
-            // Charger les référentiels en arrière-plan sans bloquer
-            if (clients.length === 0) chargerClients().catch(() => {});
+            // Charger les référentiels en arrière-plan uniquement si Boulangerie active
+            if (hasBoulangerie && clients.length === 0) chargerClients().catch(() => {});
 
-            const doitChargerStock = forceStock || matieres.length === 0 || mouvements.length === 0;
-            const doitChargerSuperette = forceStock || articlesSuperette.length === 0 || mouvementsSuperette.length === 0;
+            const doitChargerStock = hasBoulangerie && (forceStock || matieres.length === 0 || mouvements.length === 0);
+            const doitChargerSuperette = hasSuperette && (forceStock || articlesSuperette.length === 0 || mouvementsSuperette.length === 0);
 
-            // Chargement parallèle des sources indispensables
+            // Chargement parallèle des sources réellement actives pour ce client
             const [caBoutique, , , , , tickets] = await Promise.all([
-                getVentesPeriode(debut, fin).catch(err => { console.warn('Erreur ventes boutique:', err); return 0; }),
-                chargerFactures(debut, fin).catch(err => { console.warn('Erreur factures:', err); }),
+                hasBoulangerie
+                    ? getVentesPeriode(debut, fin).catch(err => { console.warn('Erreur ventes boutique:', err); return 0; })
+                    : Promise.resolve(0),
+                hasBoulangerie
+                    ? chargerFactures(debut, fin).catch(err => { console.warn('Erreur factures:', err); })
+                    : Promise.resolve(),
                 chargerDepenses(debut, fin).catch(err => { console.warn('Erreur dépenses:', err); }),
                 (doitChargerStock ? chargerStock() : Promise.resolve()).catch(err => { console.warn('Erreur stock:', err); }),
                 (doitChargerSuperette ? chargerSuperette() : Promise.resolve()).catch(err => { console.warn('Erreur supérette:', err); }),
                 getTicketsPeriode(debut, fin).catch(err => { console.warn('Erreur tickets POS:', err); return []; })
             ]);
 
-            // Charger les programmes de production en arrière-plan sans bloquer l'UI
-            firestoreService.getByQuery<ProgrammeProduction>('productionPrograms', [
-                where('dateProduction', '>=', dateToTimestamp(debut)),
-                where('dateProduction', '<=', dateToTimestamp(fin)),
-                limit(60)
-            ]).then(progs => {
-                setProgrammes(progs || []);
-            }).catch(err => {
-                console.warn('Programme production comptabilité non disponible ou quota:', err?.message || err);
-            });
+            // Charger les programmes de production uniquement si le client possède une unité de production
+            if (hasBoulangerie) {
+                firestoreService.getByQuery<ProgrammeProduction>('productionPrograms', [
+                    where('dateProduction', '>=', dateToTimestamp(debut)),
+                    where('dateProduction', '<=', dateToTimestamp(fin)),
+                    limit(60)
+                ]).then(progs => {
+                    setProgrammes(progs || []);
+                }).catch(err => {
+                    console.warn('Programme production comptabilité non disponible ou quota:', err?.message || err);
+                });
+            }
 
             const clientsList = useReferentielStore.getState().clients;
             const nomClient = (id: string) => {
@@ -746,7 +753,7 @@ export const Comptabilite: React.FC = () => {
             doc.setFontSize(8);
             doc.setTextColor(150);
             doc.text(`Page ${i} / ${pageCount}`, 105, 290, { align: 'center' });
-            doc.text("Boulangerie App - Document confidentiel", 14, 290, { align: 'left' });
+            doc.text(`${organization.nom} - Rapport financier`, 14, 290, { align: 'left' });
         }
 
         doc.save(`Rapport_Financier_${periode.debut}_${periode.fin}.pdf`);
@@ -869,7 +876,7 @@ export const Comptabilite: React.FC = () => {
                             )}
                         </div>
 
-                        {ecartMargeTreso > 0 && (
+                        {!isSuperetteOnly && ecartMargeTreso > 0 && (
                             <button
                                 onClick={() => navigate('/facturation')}
                                 title="Voir les factures en attente de règlement"
@@ -887,9 +894,13 @@ export const Comptabilite: React.FC = () => {
                         <div className="flex flex-wrap items-center gap-1.5 text-xs text-sand-700 font-medium">
                             {vue === 'simple' ? (
                                 <>
-                                    <span className="px-2 py-0.5 rounded-md bg-sand-100 text-sand-800 font-semibold">Chiffre d&apos;affaires</span>
+                                    <span className="px-2 py-0.5 rounded-md bg-sand-100 text-sand-800 font-semibold">
+                                        {isSuperetteOnly ? 'Ventes caisse' : 'Chiffre d\'affaires'}
+                                    </span>
                                     <span className="text-sand-400 font-bold">−</span>
-                                    <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/70 font-semibold">Matières consommées</span>
+                                    <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/70 font-semibold">
+                                        {isSuperetteOnly ? 'Coût d\'achat marchandises' : hasBothActivities ? 'Matières & Marchandises' : 'Matières consommées'}
+                                    </span>
                                     <span className="text-sand-400 font-bold">−</span>
                                     <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200/70 font-semibold">Dépenses</span>
                                     <span className="text-sand-400 font-bold">=</span>
@@ -897,9 +908,13 @@ export const Comptabilite: React.FC = () => {
                                 </>
                             ) : (
                                 <>
-                                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/70 font-semibold">Encaissements réels</span>
+                                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/70 font-semibold">
+                                        {isSuperetteOnly ? 'Encaissements caisse' : 'Encaissements réels'}
+                                    </span>
                                     <span className="text-sand-400 font-bold">−</span>
-                                    <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/70 font-semibold">Achats stock</span>
+                                    <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/70 font-semibold">
+                                        {isSuperetteOnly ? 'Achats marchandises' : 'Achats stock'}
+                                    </span>
                                     <span className="text-sand-400 font-bold">−</span>
                                     <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200/70 font-semibold">Dépenses</span>
                                     <span className="text-sand-400 font-bold">=</span>
@@ -926,7 +941,21 @@ export const Comptabilite: React.FC = () => {
 
                     {showFormulaInfo && (
                         <div className="bg-sand-50 border border-sand-200 rounded-xl p-3 text-xs text-sand-700 space-y-1.5">
-                            {vue === 'simple' ? (
+                            {isSuperetteOnly ? (
+                                vue === 'simple' ? (
+                                    <>
+                                        <p><strong className="text-sand-900">Ventes caisse :</strong> total des ventes encaissées en caisse sur la période.</p>
+                                        <p><strong className="text-sand-900">Coût d&apos;achat marchandises :</strong> coût d&apos;achat (PMP) des articles vendus en caisse.</p>
+                                        <p><strong className="text-sand-900">Dépenses :</strong> frais de fonctionnement enregistrés (loyer, salaires, électricité, eau, entretien…).</p>
+                                    </>
+                                ) : (
+                                    <>
+                                        <p><strong className="text-sand-900">Encaissements caisse :</strong> paiements effectivement reçus en Espèces, Orange Money et Wave.</p>
+                                        <p><strong className="text-sand-900">Achats marchandises :</strong> montant des réceptions de stock enregistrées dans la Supérette.</p>
+                                        <p><strong className="text-sand-900">Dépenses :</strong> total des frais de fonctionnement réglés sur la période.</p>
+                                    </>
+                                )
+                            ) : vue === 'simple' ? (
                                 <>
                                     <p><strong className="text-sand-900">Chiffre d&apos;affaires :</strong> ventes encaissées en boutique (caisse) + factures de livraison sur la période.</p>
                                     <p><strong className="text-sand-900">Matières consommées :</strong> quantité réelle utilisée au fournil valorisée au prix moyen (module Stock).</p>
@@ -975,16 +1004,25 @@ export const Comptabilite: React.FC = () => {
                         </div>
                         <div className="space-y-2 relative z-10">
                             <h3 className="font-display text-2xl sm:text-3xl font-semibold tabular-nums text-sand-900 truncate">{formatCurrency(totalRecettes)}</h3>
-                            <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm pt-2">
-                                <div className="bg-success-50/50 p-2 rounded">
-                                    <p className="text-success-700 text-[9px] sm:text-[10px] uppercase tracking-wide font-semibold leading-tight">Boutique (caisse)</p>
-                                    <p className="font-medium text-success-700 truncate">{formatCurrency(caBoutiquePos)}</p>
+                            {isSuperetteOnly ? (
+                                <div className="text-xs sm:text-sm pt-2">
+                                    <div className="bg-success-50/50 p-2 rounded">
+                                        <p className="text-success-700 text-[9px] sm:text-[10px] uppercase tracking-wide font-semibold leading-tight">Ventes caisse</p>
+                                        <p className="font-medium text-success-700 truncate">{formatCurrency(caBoutiquePos)}</p>
+                                    </div>
                                 </div>
-                                <div className="bg-success-50/50 p-2 rounded">
-                                    <p className="text-success-700 text-[9px] sm:text-[10px] uppercase tracking-wide font-semibold leading-tight">{L.livraison}</p>
-                                    <p className="font-medium text-success-700 truncate">{formatCurrency(caLivraisonAffiche)}</p>
+                            ) : (
+                                <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm pt-2">
+                                    <div className="bg-success-50/50 p-2 rounded">
+                                        <p className="text-success-700 text-[9px] sm:text-[10px] uppercase tracking-wide font-semibold leading-tight">Boutique (caisse)</p>
+                                        <p className="font-medium text-success-700 truncate">{formatCurrency(caBoutiquePos)}</p>
+                                    </div>
+                                    <div className="bg-success-50/50 p-2 rounded">
+                                        <p className="text-success-700 text-[9px] sm:text-[10px] uppercase tracking-wide font-semibold leading-tight">{L.livraison}</p>
+                                        <p className="font-medium text-success-700 truncate">{formatCurrency(caLivraisonAffiche)}</p>
+                                    </div>
                                 </div>
-                            </div>
+                            )}
                         </div>
                     </div>
 
@@ -1000,7 +1038,7 @@ export const Comptabilite: React.FC = () => {
                             <h3 className="font-display text-2xl sm:text-3xl font-semibold tabular-nums text-sand-900 truncate">{formatCurrency(totalCouts)}</h3>
                             <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm pt-2">
                                 <div className="bg-danger-50/50 p-2 rounded">
-                                    <p className="text-danger-700 text-[9px] sm:text-[10px] uppercase tracking-wide font-semibold leading-tight">{estTreso ? 'Achats' : 'Matières'}</p>
+                                    <p className="text-danger-700 text-[9px] sm:text-[10px] uppercase tracking-wide font-semibold leading-tight">{isSuperetteOnly ? 'Achats stock' : estTreso ? 'Achats' : 'Matières'}</p>
                                     <p className="font-medium text-danger-700 truncate">{formatCurrency(matieresAffiche)}</p>
                                 </div>
                                 <div className="bg-danger-50/50 p-2 rounded">
@@ -1042,7 +1080,9 @@ export const Comptabilite: React.FC = () => {
                             <Coins className="text-sand-500" size={18} />
                             <span className="truncate">Encaissements par moyen de paiement</span>
                         </h3>
-                        <span className="text-xs text-sand-400 hidden sm:block">Caisse + règlements factures</span>
+                        <span className="text-xs text-sand-400 hidden sm:block">
+                            {isSuperetteOnly ? 'Tickets de caisse' : 'Caisse + règlements factures'}
+                        </span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                         {([
