@@ -45,9 +45,9 @@ const ProtectedRoute: React.FC<{
   requiredModule?: keyof OrganizationModules;
 }> = ({ children, requiredModule }) => {
   const { isAuthenticated, isLoading, user, logout } = useAuthStore();
-  const { organization } = useOrganizationStore();
+  const { organization, isLoading: orgLoading } = useOrganizationStore();
 
-  if (isLoading) {
+  if (isLoading || orgLoading) {
     return <PageLoader />;
   }
 
@@ -82,7 +82,28 @@ const ProtectedRoute: React.FC<{
 
   // Si un module n'est pas activé pour ce client, redirection silencieuse vers son accueil
   if (requiredModule && !organization.modules[requiredModule]) {
-    return <Navigate to={getDefaultHomeRoute(organization.modules)} replace />;
+    const target = getDefaultHomeRoute(organization.modules);
+    if (typeof window !== 'undefined' && window.location.pathname === target) {
+      return (
+        <div className="min-h-screen bg-sand-100 flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-sand-200 shadow-card p-6 text-center space-y-4">
+            <h1 className="text-lg font-bold text-sand-900">Aucun module activé</h1>
+            <p className="text-sm text-sand-600">
+              Aucun module n&apos;est actuellement activé pour <strong>{organization.nom}</strong>.
+              Activez au moins un module (ex. Supérette, Caisse) depuis la console Admin.
+            </p>
+            <button
+              type="button"
+              onClick={() => logout()}
+              className="px-4 py-2 rounded-xl bg-sand-900 hover:bg-sand-800 text-white text-sm font-semibold"
+            >
+              Se déconnecter
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return <Navigate to={target} replace />;
   }
 
   return <Layout><Suspense fallback={<PageLoader />}>{children}</Suspense></Layout>;
@@ -114,6 +135,9 @@ function App() {
               ? userData.organizationId.trim()
               : DEFAULT_ORGANIZATION_ID;
 
+            await loadOrganization(orgId);
+            unsubOrg = subscribeOrganization(orgId);
+
             setUser({
               id: user.uid,
               email: user.email || '',
@@ -126,9 +150,6 @@ function App() {
               createdAt: userData.createdAt?.toDate() || new Date(),
               updatedAt: userData.updatedAt?.toDate() || new Date()
             });
-
-            await loadOrganization(orgId);
-            unsubOrg = subscribeOrganization(orgId);
           } else {
             // Cas spécial: Premier admin ou utilisateur sans profil
             console.warn('Profil utilisateur introuvable dans Firestore');

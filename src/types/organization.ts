@@ -106,5 +106,6 @@ export function getDefaultHomeRoute(modules: OrganizationModules): string {
   if (modules.superette) return '/superette';
   if (modules.caisse) return '/caisse';
   if (modules.comptabilite) return '/comptabilite';
-  return '/depenses';
+  if (modules.depenses) return '/depenses';
+  return '/admin/users';
 }
