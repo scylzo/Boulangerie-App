@@ -55,6 +55,7 @@ function parseOrganizationDoc(id: string, data: Record<string, any>): Organizati
     id,
     nom: data.nom || DEFAULT_ORGANIZATION.nom,
     slug: data.slug || id,
+    logoUrl: typeof data.logoUrl === 'string' && data.logoUrl.trim() ? data.logoUrl.trim() : undefined,
     telephone: data.telephone || undefined,
     adresse: data.adresse || undefined,
     emailContact: data.emailContact || undefined,

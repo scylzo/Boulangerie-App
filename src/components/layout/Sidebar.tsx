@@ -57,8 +57,27 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, collapsed, onClose
       {/* Brand */}
       <div className="flex items-center h-16 px-4 border-b border-white/10 gap-2.5 shrink-0">
         {collapsed ? (
-          <div className="w-8 h-8 rounded-lg bg-gold-500 text-white flex items-center justify-center shrink-0 lg:mx-auto">
-            <Icon icon={organization.modules.boulangerie ? 'mdi:bread-slice-outline' : 'mdi:shopping-outline'} className="text-lg" />
+          organization.logoUrl ? (
+            <img
+              src={organization.logoUrl}
+              alt={organization.nom}
+              className="w-9 h-9 rounded-lg object-contain bg-white/10 p-1 shrink-0 lg:mx-auto"
+            />
+          ) : (
+            <div className="w-8 h-8 rounded-lg bg-gold-500 text-white flex items-center justify-center shrink-0 lg:mx-auto">
+              <Icon icon={organization.modules.boulangerie ? 'mdi:bread-slice-outline' : 'mdi:shopping-outline'} className="text-lg" />
+            </div>
+          )
+        ) : organization.logoUrl ? (
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={organization.logoUrl}
+              alt={organization.nom}
+              className="h-10 max-w-[140px] w-auto object-contain rounded-lg select-none"
+            />
+            <span className="font-display text-sm font-bold text-white truncate">
+              {organization.nom}
+            </span>
           </div>
         ) : organization.id === DEFAULT_ORGANIZATION_ID ? (
           <img

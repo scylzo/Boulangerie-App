@@ -19,6 +19,7 @@ rules_version = '2';
 //   - telephone: string (optional, 0..50 chars) - Contact phone
 //   - adresse: string (optional, 0..300 chars) - Physical address
 //   - emailContact: string (optional, 0..150 chars) - Contact email
+//   - logoUrl: string (optional, 0..150000 chars) - Organization logo (HTTPS URL or compressed base64 data URL)
 //   - plan: string (required, enum: 'boulangerie' | 'superette' | 'complet')
 //   - statut: string (required, enum: 'actif' | 'essai' | 'suspendu')
 //   - modules: map (required, exact keys: boulangerie, superette, caisse, depenses, comptabilite; all bool)
@@ -144,7 +145,7 @@ service cloud.firestore {
 
     function isValidOrganization(data) {
       return data.keys().hasOnly([
-          'nom', 'slug', 'telephone', 'adresse', 'emailContact',
+          'nom', 'slug', 'telephone', 'adresse', 'emailContact', 'logoUrl',
           'plan', 'statut', 'modules', 'dateFinEssai', 'notes',
           'createdAt', 'updatedAt'
         ])
@@ -157,6 +158,7 @@ service cloud.firestore {
         && (!('telephone' in data) || (data.telephone is string && data.telephone.size() <= 50))
         && (!('adresse' in data) || (data.adresse is string && data.adresse.size() <= 300))
         && (!('emailContact' in data) || (data.emailContact is string && data.emailContact.size() <= 150))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 150000))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
         && (!('dateFinEssai' in data) || data.dateFinEssai == null || data.dateFinEssai is timestamp)
         && (!('createdAt' in data) || data.createdAt is timestamp)

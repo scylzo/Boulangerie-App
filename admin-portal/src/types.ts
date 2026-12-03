@@ -13,6 +13,7 @@ export interface Organization {
   id: string;
   nom: string;
   slug: string;
+  logoUrl?: string;
   telephone?: string;
   adresse?: string;
   emailContact?: string;
