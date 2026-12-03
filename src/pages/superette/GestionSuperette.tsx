@@ -16,6 +16,46 @@ import {
 
 const UNITES = ['pièce', 'bouteille', 'paquet', 'boîte', 'sachet', 'carton', 'kg', 'litre'];
 
+/**
+ * Redimensionne et compresse une photo produit (max 280x280) en Data URL légère
+ * pour l'enregistrer directement sur l'article (0 coût Firebase Storage).
+ */
+const compressProductImage = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Impossible de lire le fichier image.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Format d’image non supporté.'));
+      img.onload = () => {
+        const maxDim = 280;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas indisponible.'));
+          return;
+        }
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        let dataUrl = canvas.toDataURL('image/webp', 0.82);
+        if (!dataUrl.startsWith('data:image/webp')) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        }
+        if (dataUrl.length > 140000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+
 export const GestionSuperette: React.FC = () => {
   const {
     articles,
@@ -43,6 +83,7 @@ export const GestionSuperette: React.FC = () => {
     codeBarres: '',
     marque: '',
     conditionnement: '',
+    imageUrl: '',
     categorie: 'Boissons' as CategorieSuperette,
     unite: 'pièce',
     unitesParCarton: '',
@@ -114,6 +155,7 @@ export const GestionSuperette: React.FC = () => {
       codeBarres: '',
       marque: '',
       conditionnement: '',
+      imageUrl: '',
       categorie: 'Boissons',
       unite: 'pièce',
       unitesParCarton: '',
@@ -134,6 +176,7 @@ export const GestionSuperette: React.FC = () => {
       codeBarres: a.codeBarres || '',
       marque: a.marque || '',
       conditionnement: a.conditionnement || '',
+      imageUrl: a.imageUrl || '',
       categorie: a.categorie,
       unite: a.unite,
       unitesParCarton: a.unitesParCarton && a.unitesParCarton > 1 ? String(a.unitesParCarton) : '',
@@ -164,6 +207,7 @@ export const GestionSuperette: React.FC = () => {
           nom: p.nom.trim() ? p.nom : product.nom,
           marque: p.marque.trim() ? p.marque : (product.marque || ''),
           conditionnement: p.conditionnement.trim() ? p.conditionnement : (product.conditionnement || ''),
+          imageUrl: p.imageUrl.trim() ? p.imageUrl : (product.imageUrl || ''),
           categorie: product.categorie || p.categorie,
           unite: product.uniteSuggeree || p.unite,
         }));
@@ -199,6 +243,7 @@ export const GestionSuperette: React.FC = () => {
         codeBarres: formArticle.codeBarres.trim() || undefined,
         marque: formArticle.marque.trim() || undefined,
         conditionnement: formArticle.conditionnement.trim() || undefined,
+        imageUrl: formArticle.imageUrl.trim() || undefined,
         categorie: formArticle.categorie,
         unite: formArticle.unite,
         unitesParCarton: parseInt(formArticle.unitesParCarton, 10) > 1 ? parseInt(formArticle.unitesParCarton, 10) : undefined,
@@ -500,19 +545,34 @@ export const GestionSuperette: React.FC = () => {
                     return (
                       <tr key={a.id} className="hover:bg-sand-50/70 transition-colors">
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-sand-900">{a.nom}</div>
-                          <div className="text-[11px] text-sand-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                            <span>Unité : {a.unite}</span>
-                            {a.unitesParCarton && a.unitesParCarton > 1 && (
-                              <span className="text-teal-700 font-semibold">· ×{a.unitesParCarton}/carton</span>
+                          <div className="flex items-center gap-3">
+                            {a.imageUrl ? (
+                              <img
+                                src={a.imageUrl}
+                                alt={a.nom}
+                                className="w-10 h-10 rounded-xl object-cover border border-sand-200 bg-sand-50 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-xl bg-teal-50/70 border border-teal-100 text-teal-500 flex items-center justify-center shrink-0">
+                                <Icon icon="mdi:shopping-outline" className="w-5 h-5" />
+                              </div>
                             )}
-                            {a.marque && <span>· {a.marque}</span>}
-                            {a.conditionnement && <span>· {a.conditionnement}</span>}
-                            {a.codeBarres && (
-                              <span className="font-mono text-sand-500 bg-sand-100 px-1.5 rounded">
-                                {a.codeBarres}
-                              </span>
-                            )}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-sand-900">{a.nom}</div>
+                              <div className="text-[11px] text-sand-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <span>Unité : {a.unite}</span>
+                                {a.unitesParCarton && a.unitesParCarton > 1 && (
+                                  <span className="text-teal-700 font-semibold">· ×{a.unitesParCarton}/carton</span>
+                                )}
+                                {a.marque && <span>· {a.marque}</span>}
+                                {a.conditionnement && <span>· {a.conditionnement}</span>}
+                                {a.codeBarres && (
+                                  <span className="font-mono text-sand-500 bg-sand-100 px-1.5 rounded">
+                                    {a.codeBarres}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="py-3 px-3">
@@ -686,6 +746,62 @@ export const GestionSuperette: React.FC = () => {
                 subtitle="Le nom, la marque et la catégorie seront préremplis si connus"
               />
             )}
+          </div>
+
+          {/* Photo du produit (optionnel) */}
+          <div className="p-3 rounded-xl bg-sand-50 border border-sand-200 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-sand-700">Photo du produit (optionnel)</label>
+              {formArticle.imageUrl && (
+                <button
+                  type="button"
+                  onClick={() => setFormArticle(p => ({ ...p, imageUrl: '' }))}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700"
+                >
+                  <Icon icon="mdi:trash-can-outline" className="w-3.5 h-3.5" />
+                  Retirer
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-14 h-14 rounded-xl border border-sand-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
+                {formArticle.imageUrl ? (
+                  <img src={formArticle.imageUrl} alt="Aperçu produit" className="w-full h-full object-cover" />
+                ) : (
+                  <Icon icon="mdi:image-plus-outline" className="w-6 h-6 text-sand-300" />
+                )}
+              </div>
+              <div className="flex-1 space-y-1.5 min-w-0">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sand-900 hover:bg-sand-800 text-white text-xs font-semibold cursor-pointer transition-colors">
+                  <Icon icon="mdi:camera-plus-outline" className="w-4 h-4" />
+                  <span>Photo / Galerie</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      try {
+                        const compressed = await compressProductImage(file);
+                        setFormArticle(p => ({ ...p, imageUrl: compressed }));
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : 'Erreur lors du traitement de l’image');
+                      } finally {
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
+                <input
+                  type="text"
+                  value={formArticle.imageUrl.startsWith('data:') ? '' : formArticle.imageUrl}
+                  onChange={e => setFormArticle(p => ({ ...p, imageUrl: e.target.value }))}
+                  placeholder="Ou coller une URL d’image https://..."
+                  className="w-full px-2.5 py-1.5 text-xs border border-sand-300 rounded-lg bg-white outline-none focus:border-teal-600"
+                />
+              </div>
+            </div>
           </div>
 
           <div>

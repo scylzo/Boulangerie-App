@@ -329,6 +329,7 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
         codeBarres: scannedBarcode || undefined,
         marque: createForm.marque.trim() || undefined,
         conditionnement: createForm.conditionnement.trim() || undefined,
+        imageUrl: externalSuggestion?.imageUrl || undefined,
         categorie: createForm.categorie,
         unite: createForm.unite,
         unitesParCarton: parseInt(createForm.unitesParCarton, 10) > 1 ? parseInt(createForm.unitesParCarton, 10) : undefined,

@@ -23,6 +23,7 @@ export interface ArticleSuperette {
   codeBarres?: string; // Toujours en chaîne pour préserver les zéros initiaux
   marque?: string;
   conditionnement?: string; // ex: '1,5 L', '500 g', 'Pack x6'
+  imageUrl?: string; // Photo produit (URL ou image compressée légère)
   categorie: CategorieSuperette;
   unite: string; // ex: 'pièce', 'bouteille', 'paquet', 'boîte'
   unitesParCarton?: number; // ex: 6, 12, 24 unités dans un pack/carton (achat en gros & inventaire)

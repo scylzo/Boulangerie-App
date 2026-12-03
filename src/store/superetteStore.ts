@@ -115,6 +115,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
               codeBarres: typeof data.codeBarres === 'string' && data.codeBarres.trim() ? data.codeBarres.trim() : undefined,
               marque: typeof data.marque === 'string' && data.marque.trim() ? data.marque.trim() : undefined,
               conditionnement: typeof data.conditionnement === 'string' && data.conditionnement.trim() ? data.conditionnement.trim() : undefined,
+              imageUrl: typeof data.imageUrl === 'string' && data.imageUrl.trim() ? data.imageUrl.trim() : undefined,
               categorie: data.categorie || 'Autre',
               unite: data.unite || 'pièce',
               unitesParCarton: Number(data.unitesParCarton) > 1 ? Math.round(Number(data.unitesParCarton)) : undefined,
@@ -187,6 +188,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
             codeBarres: typeof data.codeBarres === 'string' && data.codeBarres.trim() ? data.codeBarres.trim() : undefined,
             marque: typeof data.marque === 'string' && data.marque.trim() ? data.marque.trim() : undefined,
             conditionnement: typeof data.conditionnement === 'string' && data.conditionnement.trim() ? data.conditionnement.trim() : undefined,
+            imageUrl: typeof data.imageUrl === 'string' && data.imageUrl.trim() ? data.imageUrl.trim() : undefined,
             categorie: data.categorie || 'Autre',
             unite: data.unite || 'pièce',
             unitesParCarton: Number(data.unitesParCarton) > 1 ? Math.round(Number(data.unitesParCarton)) : undefined,
@@ -254,6 +256,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
         if (cleanArticle.codeBarres) payload.codeBarres = cleanArticle.codeBarres;
         if (cleanArticle.marque) payload.marque = cleanArticle.marque;
         if (cleanArticle.conditionnement) payload.conditionnement = cleanArticle.conditionnement;
+        if (cleanArticle.imageUrl?.trim()) payload.imageUrl = cleanArticle.imageUrl.trim();
         if (cleanArticle.unitesParCarton && cleanArticle.unitesParCarton > 1) {
           payload.unitesParCarton = Math.round(cleanArticle.unitesParCarton);
         }
@@ -290,7 +293,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
           if (k === 'id' || k === 'createdAt') return;
           if (k === 'codeBarres') {
             clean.codeBarres = normalizedBarcode ?? '';
-          } else if (k === 'marque' || k === 'conditionnement') {
+          } else if (k === 'marque' || k === 'conditionnement' || k === 'imageUrl') {
             clean[k] = typeof v === 'string' ? v.trim() : '';
           } else if (k === 'unitesParCarton') {
             clean.unitesParCarton = Number(v) > 1 ? Math.round(Number(v)) : 0;

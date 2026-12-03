@@ -213,6 +213,7 @@ export const PointOfSale: React.FC = () => {
         nom: a.nom,
         prix: a.prixVente,
         prixAchat: a.prixAchat,
+        imageUrl: a.imageUrl,
         activite: 'superette',
         stockActuel: a.stockActuel,
         categorieLabel: a.categorie,
@@ -499,7 +500,15 @@ export const PointOfSale: React.FC = () => {
                     className={`group relative bg-white border rounded-xl shadow-soft hover:shadow-elevated transition-all p-2 text-left active:scale-[0.97] ${inCart > 0 ? 'border-teal-600 ring-1 ring-teal-600' : 'border-sand-200 hover:border-teal-300'}`}
                   >
                     <div className="aspect-square bg-teal-50/50 rounded-lg overflow-hidden flex items-center justify-center mb-2 relative">
-                      <Icon icon={getSuperetteIcon(a.categorie)} className="text-4xl text-teal-400" />
+                      {a.imageUrl ? (
+                        <img
+                          src={a.imageUrl}
+                          alt={a.nom}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                      ) : (
+                        <Icon icon={getSuperetteIcon(a.categorie)} className="text-4xl text-teal-400" />
+                      )}
                       <span className={`absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums ${
                         stockRestant <= 0
                           ? 'bg-rose-100 text-rose-700'
