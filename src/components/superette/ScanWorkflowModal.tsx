@@ -99,7 +99,7 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
     }
     if (step === 'create_product') {
       const id = setTimeout(() => {
-        if (createForm.nom.trim()) {
+        if (createNomRef.current && createNomRef.current.value.trim()) {
           createQtyRef.current?.focus();
         } else {
           createNomRef.current?.focus();
@@ -107,7 +107,7 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
       }, 60);
       return () => clearTimeout(id);
     }
-  }, [step, createForm.nom]);
+  }, [step]);
 
   const resetToScanner = () => {
     setScannedBarcode('');
