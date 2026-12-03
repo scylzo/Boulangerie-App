@@ -47,10 +47,10 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
   const { fournisseurs, chargerDonnees } = useStockStore();
 
   React.useEffect(() => {
-    if (fournisseurs.length === 0) {
+    if (organization.modules.boulangerie && fournisseurs.length === 0) {
       chargerDonnees();
     }
-  }, [fournisseurs.length, chargerDonnees]);
+  }, [organization.modules.boulangerie, fournisseurs.length, chargerDonnees]);
 
   const [loading, setLoading] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);

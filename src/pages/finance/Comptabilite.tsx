@@ -221,7 +221,7 @@ export const Comptabilite: React.FC = () => {
                     : Promise.resolve(),
                 chargerDepenses(debut, fin).catch(err => { console.warn('Erreur dépenses:', err); }),
                 (doitChargerStock ? chargerStock() : Promise.resolve()).catch(err => { console.warn('Erreur stock:', err); }),
-                (doitChargerSuperette ? chargerSuperette() : Promise.resolve()).catch(err => { console.warn('Erreur supérette:', err); }),
+                (doitChargerSuperette ? chargerSuperette(forceStock) : Promise.resolve()).catch(err => { console.warn('Erreur supérette:', err); }),
                 getTicketsPeriode(debut, fin).catch(err => { console.warn('Erreur tickets POS:', err); return []; })
             ]);
 

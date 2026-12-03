@@ -1,4 +1,4 @@
-import { orgCollection, orgDoc } from '../firebase/orgCollection';
+import { orgCollection, orgDoc, getCurrentOrgId } from '../firebase/orgCollection';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
@@ -39,8 +39,10 @@ interface SuperetteStore {
   mouvements: MouvementSuperette[];
   isLoading: boolean;
   error: string | null;
+  lastLoadedAt: number | null;
+  loadedOrgId: string | null;
 
-  chargerDonnees: () => Promise<void>;
+  chargerDonnees: (force?: boolean) => Promise<void>;
   trouverParCodeBarres: (codeBarres: string) => ArticleSuperette | undefined;
   rechercherParCodeBarresFirestore: (codeBarres: string) => Promise<ArticleSuperette | null>;
   ajouterArticle: (article: Omit<ArticleSuperette, 'id' | 'createdAt' | 'updatedAt'>) => Promise<SuperetteCreateResult>;
@@ -74,6 +76,8 @@ const toDate = (v: any): Date => {
   return new Date(v);
 };
 
+const SUPERETTE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes (évite les relectures Firestore inutiles)
+
 export const useSuperetteStore = create<SuperetteStore>()(
   persist(
     (set, get) => ({
@@ -81,13 +85,26 @@ export const useSuperetteStore = create<SuperetteStore>()(
       mouvements: [],
       isLoading: false,
       error: null,
+      lastLoadedAt: null,
+      loadedOrgId: null,
 
-      chargerDonnees: async () => {
+      chargerDonnees: async (force = false) => {
+        const currentOrgId = getCurrentOrgId();
+        const { lastLoadedAt, loadedOrgId, articles: existingArticles } = get();
+        const cacheValide =
+          !force &&
+          loadedOrgId === currentOrgId &&
+          lastLoadedAt !== null &&
+          Date.now() - lastLoadedAt < SUPERETTE_CACHE_TTL_MS &&
+          existingArticles.length > 0;
+
+        if (cacheValide) return;
+
         set({ isLoading: true, error: null });
         try {
           const [artSnap, mvtSnap] = await Promise.all([
             getDocs(orgCollection('superette_articles')),
-            getDocs(query(orgCollection('superette_mouvements'), orderBy('date', 'desc'), limit(250)))
+            getDocs(query(orgCollection('superette_mouvements'), orderBy('date', 'desc'), limit(120)))
           ]);
 
           const articles: ArticleSuperette[] = artSnap.docs.map(d => {
@@ -129,7 +146,13 @@ export const useSuperetteStore = create<SuperetteStore>()(
             };
           });
 
-          set({ articles, mouvements, isLoading: false });
+          set({
+            articles,
+            mouvements,
+            isLoading: false,
+            lastLoadedAt: Date.now(),
+            loadedOrgId: currentOrgId,
+          });
         } catch (err) {
           console.error('Erreur chargement supérette:', err);
           set({ error: 'Impossible de charger les données de la supérette', isLoading: false });

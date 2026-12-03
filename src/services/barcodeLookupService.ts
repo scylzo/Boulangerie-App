@@ -347,7 +347,15 @@ export async function lookupProductByBarcode(
   const saveCached = deps.saveCachedProduct ?? saveProductToBarcodeCache;
   const fetchFn = deps.fetchFn ?? (typeof fetch !== 'undefined' ? fetch : undefined);
 
-  // 1. Catalogue Firebase existant (prioritaire si en ligne)
+  // 1a. Catalogue déjà chargé en mémoire (0 lecture Firestore pour les articles connus !)
+  const localStoreArticle = searchLocalStore(codeBarres);
+  if (localStoreArticle) {
+    const normalized = articleToNormalizedProduct(localStoreArticle, isOnline ? 'firebase' : 'local_cache');
+    saveCached(normalized);
+    return { status: 'found', codeBarres, product: normalized, offline: !isOnline };
+  }
+
+  // 1b. Catalogue Firebase distant (uniquement si absent du cache mémoire, 1 lecture max)
   if (isOnline) {
     try {
       const firebaseArticle = await searchFirebase(codeBarres);
@@ -361,14 +369,7 @@ export async function lookupProductByBarcode(
     }
   }
 
-  // 2. Cache local : store Zustand persisté puis cache localStorage dédié
-  const localStoreArticle = searchLocalStore(codeBarres);
-  if (localStoreArticle) {
-    const normalized = articleToNormalizedProduct(localStoreArticle, 'local_cache');
-    saveCached(normalized);
-    return { status: 'found', codeBarres, product: normalized, offline: !isOnline };
-  }
-
+  // 2. Cache localStorage dédié (articles précédemment scannés / Open Food Facts)
   const cached = getCached(codeBarres);
   if (cached) {
     return {

@@ -111,9 +111,12 @@ export const PointOfSale: React.FC = () => {
   const [chargementInitial, setChargementInitial] = useState(true);
 
   useEffect(() => {
-    Promise.all([chargerProduits(), chargerSuperette(), chargerSessionActive()])
-      .finally(() => { setSessionChecked(true); setChargementInitial(false); });
-  }, [chargerProduits, chargerSuperette, chargerSessionActive]);
+    Promise.all([
+      hasBoulangerie ? chargerProduits() : Promise.resolve(),
+      hasSuperette ? chargerSuperette() : Promise.resolve(),
+      chargerSessionActive()
+    ]).finally(() => { setSessionChecked(true); setChargementInitial(false); });
+  }, [chargerProduits, chargerSuperette, chargerSessionActive, hasBoulangerie, hasSuperette]);
 
   // Classement produits : mis en cache 6 h (évite de relire ~30 j de tickets à chaque ouverture)
   useEffect(() => {

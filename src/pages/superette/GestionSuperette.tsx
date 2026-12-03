@@ -306,7 +306,7 @@ export const GestionSuperette: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => chargerDonnees()}
+            onClick={() => chargerDonnees(true)}
             className="p-2 text-sand-500 hover:text-sand-900 hover:bg-sand-100 rounded-lg border border-sand-200 bg-white shadow-xs transition-colors"
             title="Actualiser"
           >
