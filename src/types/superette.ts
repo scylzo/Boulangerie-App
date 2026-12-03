@@ -25,7 +25,8 @@ export interface ArticleSuperette {
   conditionnement?: string; // ex: '1,5 L', '500 g', 'Pack x6'
   categorie: CategorieSuperette;
   unite: string; // ex: 'pièce', 'bouteille', 'paquet', 'boîte'
-  prixAchat: number; // Prix d'achat moyen (FCFA)
+  unitesParCarton?: number; // ex: 6, 12, 24 unités dans un pack/carton (achat en gros & inventaire)
+  prixAchat: number; // Prix d'achat moyen unitaire (FCFA)
   prixVente: number; // Prix de vente public (FCFA)
   stockActuel: number;
   stockMinimum: number;

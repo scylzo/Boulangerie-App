@@ -48,6 +48,8 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
 
   // Formulaire quantité (inventaire physique ou réception)
   const [quantiteInput, setQuantiteInput] = useState('');
+  const [cartonsInput, setCartonsInput] = useState('');
+  const [recScanMode, setRecScanMode] = useState<'unite' | 'carton'>('unite');
   const [prixAchatReception, setPrixAchatReception] = useState('');
   const [referenceReception, setReferenceReception] = useState('');
   const [motifInput, setMotifInput] = useState('');
@@ -59,6 +61,7 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
     conditionnement: '',
     categorie: 'Épicerie' as CategorieSuperette,
     unite: 'pièce',
+    unitesParCarton: '',
     prixAchat: '',
     prixVente: '',
     quantite: '',
@@ -113,6 +116,8 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
     setExistingArticle(null);
     setExternalSuggestion(null);
     setQuantiteInput('');
+    setCartonsInput('');
+    setRecScanMode('unite');
     setPrixAchatReception('');
     setReferenceReception('');
     setMotifInput('');
@@ -132,10 +137,28 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
       const { product } = result;
       // Cas 1 : l'article existe déjà dans le catalogue ChezMina
       if (product.articleExistant) {
-        setExistingArticle(product.articleExistant);
+        const art = product.articleExistant;
+        const parC = art.unitesParCarton && art.unitesParCarton > 1 ? art.unitesParCarton : 0;
+        setExistingArticle(art);
         setExternalSuggestion(null);
-        setQuantiteInput(mode === 'inventaire' ? String(product.articleExistant.stockActuel) : '');
-        setPrixAchatReception(String(product.articleExistant.prixAchat || ''));
+        setRecScanMode(parC > 1 ? 'carton' : 'unite');
+        if (mode === 'inventaire') {
+          if (parC > 1) {
+            setCartonsInput(String(Math.floor(art.stockActuel / parC)));
+            setQuantiteInput(String(Math.round((art.stockActuel % parC) * 100) / 100));
+          } else {
+            setCartonsInput('0');
+            setQuantiteInput(String(art.stockActuel));
+          }
+        } else {
+          setCartonsInput('');
+          setQuantiteInput('');
+        }
+        setPrixAchatReception(
+          art.prixAchat > 0
+            ? String(parC > 1 ? Math.round(art.prixAchat * parC) : art.prixAchat)
+            : ''
+        );
         setReferenceReception('');
         setMotifInput('');
         setStep('existing_action');
@@ -151,6 +174,7 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
         conditionnement: product.conditionnement || '',
         categorie: product.categorie || 'Épicerie',
         unite: product.uniteSuggeree || 'pièce',
+        unitesParCarton: '',
         prixAchat: '',
         prixVente: '',
         quantite: '',
@@ -170,6 +194,7 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
       conditionnement: '',
       categorie: 'Épicerie',
       unite: 'pièce',
+      unitesParCarton: '',
       prixAchat: '',
       prixVente: '',
       quantite: '',
@@ -190,10 +215,18 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
 
   const handleValidateExisting = async (scanNext: boolean) => {
     if (!existingArticle) return;
-    const qte = parseFloat(quantiteInput);
+    const parCarton = existingArticle.unitesParCarton && existingArticle.unitesParCarton > 1
+      ? existingArticle.unitesParCarton
+      : 0;
 
     if (mode === 'inventaire') {
-      if (isNaN(qte) || qte < 0) {
+      const cartons = parCarton > 1 ? (parseFloat(cartonsInput) || 0) : 0;
+      const unites = parseFloat(quantiteInput) || 0;
+      const qte = parCarton > 1
+        ? Math.round((cartons * parCarton + unites) * 100) / 100
+        : parseFloat(quantiteInput);
+
+      if (isNaN(qte) || qte < 0 || cartons < 0 || unites < 0) {
         toast.error('Indiquez une quantité comptée valide (≥ 0)');
         return;
       }
@@ -204,7 +237,9 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
           nouveauStock: qte,
           motif:
             motifInput.trim() ||
-            `Inventaire physique (scan ${existingArticle.codeBarres || ''}) : ${existingArticle.stockActuel} → ${qte} ${existingArticle.unite}`.trim(),
+            (parCarton > 1
+              ? `Inventaire scan : ${cartons} carton(s) × ${parCarton} + ${unites} = ${qte} ${existingArticle.unite}`
+              : `Inventaire physique (scan ${existingArticle.codeBarres || ''}) : ${existingArticle.stockActuel} → ${qte} ${existingArticle.unite}`.trim()),
         });
         setSessionCount(c => c + 1);
         toast.success(
@@ -224,27 +259,36 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
       }
     } else {
       // Mode réception de marchandises (entrée de stock + PMP)
-      if (isNaN(qte) || qte <= 0) {
+      const rawQte = parseFloat(quantiteInput);
+      if (isNaN(rawQte) || rawQte <= 0) {
         toast.error('Indiquez une quantité reçue supérieure à 0');
         return;
       }
-      const pa = Math.max(0, parseFloat(prixAchatReception) || 0);
+      const isCarton = recScanMode === 'carton' && parCarton > 1;
+      const qteUnites = isCarton ? Math.round(rawQte * parCarton * 100) / 100 : rawQte;
+      const rawPrix = Math.max(0, parseFloat(prixAchatReception) || 0);
+      const prixUnitaire = isCarton ? Math.round(rawPrix / parCarton) : rawPrix;
+
       setBusy(true);
       try {
         const now = new Date();
         const { synced } = await receptionnerStock({
           articleId: existingArticle.id,
-          quantite: qte,
-          prixAchat: pa,
+          quantite: qteUnites,
+          prixAchat: prixUnitaire,
           date: now,
           reference: referenceReception.trim() || undefined,
-          motif: motifInput.trim() || `Réception scannée : +${qte} ${existingArticle.unite} de ${existingArticle.nom}`,
+          motif:
+            motifInput.trim() ||
+            (isCarton
+              ? `Réception gros (scan) : ${rawQte} carton(s) × ${parCarton} = +${qteUnites} ${existingArticle.unite}`
+              : `Réception scannée : +${qteUnites} ${existingArticle.unite} de ${existingArticle.nom}`),
         });
         setSessionCount(c => c + 1);
         toast.success(
           synced
-            ? `Réception validée : +${qte} ${existingArticle.unite} de ${existingArticle.nom}`
-            : `Réception enregistrée localement (sync en attente) : +${qte} ${existingArticle.nom}`
+            ? `Réception validée : +${qteUnites} ${existingArticle.unite} de ${existingArticle.nom}`
+            : `Réception enregistrée localement (sync en attente) : +${qteUnites} ${existingArticle.nom}`
         );
         if (scanNext) {
           resetToScanner();
@@ -287,6 +331,7 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
         conditionnement: createForm.conditionnement.trim() || undefined,
         categorie: createForm.categorie,
         unite: createForm.unite,
+        unitesParCarton: parseInt(createForm.unitesParCarton, 10) > 1 ? parseInt(createForm.unitesParCarton, 10) : undefined,
         prixAchat,
         prixVente,
         stockActuel: mode === 'reception' ? 0 : qte,
@@ -323,9 +368,20 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
     }
   };
 
+  const existingParCarton =
+    existingArticle?.unitesParCarton && existingArticle.unitesParCarton > 1
+      ? existingArticle.unitesParCarton
+      : 0;
+  const totalInventaireCalcule = existingArticle
+    ? existingParCarton > 1
+      ? Math.round(((parseFloat(cartonsInput) || 0) * existingParCarton + (parseFloat(quantiteInput) || 0)) * 100) / 100
+      : quantiteInput !== '' && !isNaN(parseFloat(quantiteInput))
+        ? parseFloat(quantiteInput)
+        : null
+    : null;
   const ecartInventaire =
-    existingArticle && quantiteInput !== '' && !isNaN(parseFloat(quantiteInput))
-      ? Math.round((parseFloat(quantiteInput) - existingArticle.stockActuel) * 100) / 100
+    existingArticle && totalInventaireCalcule !== null
+      ? Math.round((totalInventaireCalcule - existingArticle.stockActuel) * 100) / 100
       : null;
 
   return (
@@ -444,47 +500,135 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
               }}
               className="space-y-3"
             >
-              <div>
-                <label className="block text-xs font-bold text-sand-800 mb-1">
-                  {mode === 'inventaire'
-                    ? `Quantité comptée en rayon (${existingArticle.unite}) *`
-                    : `Quantité reçue à ajouter (${existingArticle.unite}) *`}
-                </label>
-                <input
-                  ref={qtyInputRef}
-                  type="number"
-                  step="any"
-                  min="0"
-                  required
-                  value={quantiteInput}
-                  onChange={e => setQuantiteInput(e.target.value)}
-                  placeholder={mode === 'inventaire' ? String(existingArticle.stockActuel) : 'Ex : 24'}
-                  className="w-full px-4 py-3 text-lg font-extrabold text-sand-900 border-2 border-teal-500 rounded-xl outline-none focus:ring-2 focus:ring-teal-200"
-                />
-                {mode === 'inventaire' && ecartInventaire !== null && (
-                  <p className="text-xs mt-1.5 font-semibold text-sand-600">
-                    Écart d&apos;inventaire :{' '}
-                    <span
-                      className={
-                        ecartInventaire === 0
-                          ? 'text-sand-500'
-                          : ecartInventaire > 0
-                          ? 'text-emerald-700'
-                          : 'text-rose-700'
-                      }
-                    >
-                      {ecartInventaire > 0 ? `+${ecartInventaire}` : ecartInventaire} {existingArticle.unite}
-                    </span>
+              {mode === 'inventaire' && existingParCarton > 1 ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-sand-800 mb-1">
+                        Cartons fermés (×{existingParCarton})
+                      </label>
+                      <input
+                        ref={qtyInputRef}
+                        type="number"
+                        step="1"
+                        min="0"
+                        value={cartonsInput}
+                        onChange={e => setCartonsInput(e.target.value)}
+                        className="w-full px-4 py-3 text-lg font-extrabold text-sand-900 border-2 border-teal-500 rounded-xl outline-none focus:ring-2 focus:ring-teal-200"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-sand-800 mb-1">
+                        + {existingArticle.unite}(s) en rayon
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={quantiteInput}
+                        onChange={e => setQuantiteInput(e.target.value)}
+                        className="w-full px-4 py-3 text-lg font-extrabold text-sand-900 border-2 border-sand-300 rounded-xl outline-none focus:border-teal-500"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-xs font-semibold text-sand-600">
+                    Total compté : <strong className="text-teal-800">{totalInventaireCalcule ?? 0} {existingArticle.unite}</strong>
+                    {ecartInventaire !== null && (
+                      <>
+                        {' · '}Écart :{' '}
+                        <span className={ecartInventaire === 0 ? 'text-sand-500' : ecartInventaire > 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                          {ecartInventaire > 0 ? `+${ecartInventaire}` : ecartInventaire} {existingArticle.unite}
+                        </span>
+                      </>
+                    )}
                     {' · '}Aucune modification avant validation.
                   </p>
-                )}
-              </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {mode === 'reception' && existingParCarton > 1 && (
+                    <div className="flex items-center p-1 rounded-xl bg-sand-100 border border-sand-200 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecScanMode('carton');
+                          if (existingArticle.prixAchat > 0) {
+                            setPrixAchatReception(String(Math.round(existingArticle.prixAchat * existingParCarton)));
+                          }
+                        }}
+                        className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                          recScanMode === 'carton' ? 'bg-emerald-600 text-white shadow-xs' : 'text-sand-600'
+                        }`}
+                      >
+                        Par carton (×{existingParCarton})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecScanMode('unite');
+                          setPrixAchatReception(String(existingArticle.prixAchat || ''));
+                        }}
+                        className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                          recScanMode === 'unite' ? 'bg-sand-900 text-white shadow-xs' : 'text-sand-600'
+                        }`}
+                      >
+                        À l&apos;unité ({existingArticle.unite})
+                      </button>
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-xs font-bold text-sand-800 mb-1">
+                      {mode === 'inventaire'
+                        ? `Quantité comptée en rayon (${existingArticle.unite}) *`
+                        : recScanMode === 'carton' && existingParCarton > 1
+                          ? `Nombre de cartons reçus (×${existingParCarton}) *`
+                          : `Quantité reçue à ajouter (${existingArticle.unite}) *`}
+                    </label>
+                    <input
+                      ref={qtyInputRef}
+                      type="number"
+                      step="any"
+                      min="0"
+                      required
+                      value={quantiteInput}
+                      onChange={e => setQuantiteInput(e.target.value)}
+                      placeholder={mode === 'inventaire' ? String(existingArticle.stockActuel) : recScanMode === 'carton' ? 'Ex : 5' : 'Ex : 24'}
+                      className="w-full px-4 py-3 text-lg font-extrabold text-sand-900 border-2 border-teal-500 rounded-xl outline-none focus:ring-2 focus:ring-teal-200"
+                    />
+                    {mode === 'inventaire' && ecartInventaire !== null && (
+                      <p className="text-xs mt-1.5 font-semibold text-sand-600">
+                        Écart d&apos;inventaire :{' '}
+                        <span
+                          className={
+                            ecartInventaire === 0
+                              ? 'text-sand-500'
+                              : ecartInventaire > 0
+                              ? 'text-emerald-700'
+                              : 'text-rose-700'
+                          }
+                        >
+                          {ecartInventaire > 0 ? `+${ecartInventaire}` : ecartInventaire} {existingArticle.unite}
+                        </span>
+                        {' · '}Aucune modification avant validation.
+                      </p>
+                    )}
+                    {mode === 'reception' && recScanMode === 'carton' && existingParCarton > 1 && (parseFloat(quantiteInput) || 0) > 0 && (
+                      <p className="text-xs mt-1.5 font-semibold text-emerald-700">
+                        = +{Math.round((parseFloat(quantiteInput) || 0) * existingParCarton * 100) / 100} {existingArticle.unite} ajoutés au stock
+                        {(parseFloat(prixAchatReception) || 0) > 0 && ` (${formatCurrency(Math.round((parseFloat(prixAchatReception) || 0) / existingParCarton))} / ${existingArticle.unite})`}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {mode === 'reception' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-sand-700 mb-1">
-                      Prix d&apos;achat unitaire (FCFA)
+                      {recScanMode === 'carton' && existingParCarton > 1
+                        ? 'Prix d’achat du carton (FCFA)'
+                        : 'Prix d’achat unitaire (FCFA)'}
                     </label>
                     <input
                       type="number"
@@ -631,7 +775,7 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-sand-700 mb-1">Catégorie</label>
                   <select
@@ -647,7 +791,7 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-sand-700 mb-1">Unité</label>
+                  <label className="block text-xs font-semibold text-sand-700 mb-1">Unité vente</label>
                   <select
                     value={createForm.unite}
                     onChange={e => setCreateForm(p => ({ ...p, unite: e.target.value }))}
@@ -659,6 +803,18 @@ export const ScanWorkflowModal: React.FC<ScanWorkflowModalProps> = ({
                       </option>
                     ))}
                   </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-sand-700 mb-1">Qté / carton</label>
+                  <input
+                    type="number"
+                    min="2"
+                    step="1"
+                    value={createForm.unitesParCarton}
+                    onChange={e => setCreateForm(p => ({ ...p, unitesParCarton: e.target.value }))}
+                    placeholder="Ex : 24"
+                    className="w-full px-3 py-2 text-sm border border-sand-300 rounded-xl outline-none focus:border-teal-600"
+                  />
                 </div>
               </div>
 

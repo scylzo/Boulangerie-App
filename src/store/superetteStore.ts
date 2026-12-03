@@ -117,6 +117,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
               conditionnement: typeof data.conditionnement === 'string' && data.conditionnement.trim() ? data.conditionnement.trim() : undefined,
               categorie: data.categorie || 'Autre',
               unite: data.unite || 'pièce',
+              unitesParCarton: Number(data.unitesParCarton) > 1 ? Math.round(Number(data.unitesParCarton)) : undefined,
               prixAchat: Number(data.prixAchat) || 0,
               prixVente: Number(data.prixVente) || 0,
               stockActuel: Number(data.stockActuel) || 0,
@@ -188,6 +189,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
             conditionnement: typeof data.conditionnement === 'string' && data.conditionnement.trim() ? data.conditionnement.trim() : undefined,
             categorie: data.categorie || 'Autre',
             unite: data.unite || 'pièce',
+            unitesParCarton: Number(data.unitesParCarton) > 1 ? Math.round(Number(data.unitesParCarton)) : undefined,
             prixAchat: Number(data.prixAchat) || 0,
             prixVente: Number(data.prixVente) || 0,
             stockActuel: Number(data.stockActuel) || 0,
@@ -252,6 +254,9 @@ export const useSuperetteStore = create<SuperetteStore>()(
         if (cleanArticle.codeBarres) payload.codeBarres = cleanArticle.codeBarres;
         if (cleanArticle.marque) payload.marque = cleanArticle.marque;
         if (cleanArticle.conditionnement) payload.conditionnement = cleanArticle.conditionnement;
+        if (cleanArticle.unitesParCarton && cleanArticle.unitesParCarton > 1) {
+          payload.unitesParCarton = Math.round(cleanArticle.unitesParCarton);
+        }
 
         const docRef = await addDoc(orgCollection('superette_articles'), payload);
         const nouveau: ArticleSuperette = {
@@ -287,6 +292,8 @@ export const useSuperetteStore = create<SuperetteStore>()(
             clean.codeBarres = normalizedBarcode ?? '';
           } else if (k === 'marque' || k === 'conditionnement') {
             clean[k] = typeof v === 'string' ? v.trim() : '';
+          } else if (k === 'unitesParCarton') {
+            clean.unitesParCarton = Number(v) > 1 ? Math.round(Number(v)) : 0;
           } else if (v !== undefined) {
             clean[k] = v;
           }

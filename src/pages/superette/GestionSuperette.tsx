@@ -45,6 +45,7 @@ export const GestionSuperette: React.FC = () => {
     conditionnement: '',
     categorie: 'Boissons' as CategorieSuperette,
     unite: 'pièce',
+    unitesParCarton: '',
     prixAchat: '',
     prixVente: '',
     stockActuel: '0',
@@ -59,6 +60,7 @@ export const GestionSuperette: React.FC = () => {
   // Modale Réception (Achat fournisseur)
   const [showReceptionModal, setShowReceptionModal] = useState(false);
   const [recArticleId, setRecArticleId] = useState('');
+  const [recMode, setRecMode] = useState<'unite' | 'carton'>('unite');
   const [recQuantite, setRecQuantite] = useState('');
   const [recPrixAchat, setRecPrixAchat] = useState('');
   const [recDate, setRecDate] = useState(new Date().toISOString().split('T')[0]);
@@ -66,6 +68,7 @@ export const GestionSuperette: React.FC = () => {
 
   // Modale Inventaire rapide
   const [inventaireArticle, setInventaireArticle] = useState<ArticleSuperette | null>(null);
+  const [inventaireCartons, setInventaireCartons] = useState('');
   const [inventaireQte, setInventaireQte] = useState('');
 
   // Suppression
@@ -113,6 +116,7 @@ export const GestionSuperette: React.FC = () => {
       conditionnement: '',
       categorie: 'Boissons',
       unite: 'pièce',
+      unitesParCarton: '',
       prixAchat: '',
       prixVente: '',
       stockActuel: '0',
@@ -132,6 +136,7 @@ export const GestionSuperette: React.FC = () => {
       conditionnement: a.conditionnement || '',
       categorie: a.categorie,
       unite: a.unite,
+      unitesParCarton: a.unitesParCarton && a.unitesParCarton > 1 ? String(a.unitesParCarton) : '',
       prixAchat: String(a.prixAchat),
       prixVente: String(a.prixVente),
       stockActuel: String(a.stockActuel),
@@ -196,6 +201,7 @@ export const GestionSuperette: React.FC = () => {
         conditionnement: formArticle.conditionnement.trim() || undefined,
         categorie: formArticle.categorie,
         unite: formArticle.unite,
+        unitesParCarton: parseInt(formArticle.unitesParCarton, 10) > 1 ? parseInt(formArticle.unitesParCarton, 10) : undefined,
         prixAchat,
         prixVente,
         stockActuel: Math.max(0, parseFloat(formArticle.stockActuel) || 0),
@@ -219,9 +225,15 @@ export const GestionSuperette: React.FC = () => {
 
   const openReception = (art?: ArticleSuperette) => {
     const cible = art || articles[0];
+    const parCarton = cible?.unitesParCarton && cible.unitesParCarton > 1 ? cible.unitesParCarton : 0;
     setRecArticleId(cible?.id || '');
+    setRecMode(parCarton > 1 ? 'carton' : 'unite');
     setRecQuantite('');
-    setRecPrixAchat(cible ? String(cible.prixAchat || '') : '');
+    setRecPrixAchat(
+      cible && cible.prixAchat > 0
+        ? String(parCarton > 1 ? Math.round(cible.prixAchat * parCarton) : cible.prixAchat)
+        : ''
+    );
     setRecDate(new Date().toISOString().split('T')[0]);
     setRecReference('');
     setShowReceptionModal(true);
@@ -229,27 +241,36 @@ export const GestionSuperette: React.FC = () => {
 
   const handleSaveReception = async (e: React.FormEvent) => {
     e.preventDefault();
-    const qte = parseFloat(recQuantite);
-    const pa = parseFloat(recPrixAchat) || 0;
-    if (!recArticleId || isNaN(qte) || qte <= 0) {
+    const rawQte = parseFloat(recQuantite);
+    const rawPrix = parseFloat(recPrixAchat) || 0;
+    if (!recArticleId || isNaN(rawQte) || rawQte <= 0) {
       toast.error('Sélectionnez un article et une quantité valide');
       return;
     }
+    const art = articles.find(a => a.id === recArticleId);
+    const parCarton = art?.unitesParCarton && art.unitesParCarton > 1 ? art.unitesParCarton : 1;
+    const isCarton = recMode === 'carton' && parCarton > 1;
+    const qteUnites = isCarton ? Math.round(rawQte * parCarton * 100) / 100 : rawQte;
+    const prixUnitaire = isCarton ? Math.round(rawPrix / parCarton) : rawPrix;
+
     setBusy(true);
     try {
       const d = new Date(recDate);
       d.setHours(12, 0, 0, 0);
       const { synced } = await receptionnerStock({
         articleId: recArticleId,
-        quantite: qte,
-        prixAchat: pa,
+        quantite: qteUnites,
+        prixAchat: prixUnitaire,
         date: d,
+        motif: isCarton
+          ? `Réception gros : ${rawQte} carton(s) × ${parCarton} = +${qteUnites} ${art?.unite || 'u'} (${art?.nom || ''})`
+          : undefined,
         reference: recReference
       });
       toast.success(
         synced
-          ? 'Réception enregistrée dans le stock Supérette'
-          : 'Réception enregistrée en local (sync Firebase en attente)'
+          ? `Réception enregistrée : +${qteUnites} ${art?.unite || 'u'}`
+          : `Réception enregistrée en local : +${qteUnites} ${art?.unite || 'u'} (sync en attente)`
       );
       setShowReceptionModal(false);
     } catch {
@@ -262,8 +283,14 @@ export const GestionSuperette: React.FC = () => {
   const handleSaveInventaire = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inventaireArticle) return;
-    const qte = parseFloat(inventaireQte);
-    if (isNaN(qte) || qte < 0) {
+    const parCarton = inventaireArticle.unitesParCarton && inventaireArticle.unitesParCarton > 1
+      ? inventaireArticle.unitesParCarton
+      : 0;
+    const cartons = parCarton > 1 ? (parseFloat(inventaireCartons) || 0) : 0;
+    const unites = parseFloat(inventaireQte) || 0;
+    const qte = parCarton > 1 ? Math.round((cartons * parCarton + unites) * 100) / 100 : parseFloat(inventaireQte);
+
+    if (isNaN(qte) || qte < 0 || cartons < 0 || unites < 0) {
       toast.error('Quantité invalide');
       return;
     }
@@ -272,11 +299,14 @@ export const GestionSuperette: React.FC = () => {
       const { synced } = await ajusterStock({
         articleId: inventaireArticle.id,
         nouveauStock: qte,
+        motif: parCarton > 1
+          ? `Inventaire : ${cartons} carton(s) × ${parCarton} + ${unites} = ${qte} ${inventaireArticle.unite}`
+          : undefined,
       });
       toast.success(
         synced
-          ? `Stock de ${inventaireArticle.nom} ajusté à ${qte}`
-          : `Stock de ${inventaireArticle.nom} ajusté en local à ${qte} (sync Firebase en attente)`
+          ? `Stock de ${inventaireArticle.nom} ajusté à ${qte} ${inventaireArticle.unite}`
+          : `Stock de ${inventaireArticle.nom} ajusté en local à ${qte} (sync en attente)`
       );
       setInventaireArticle(null);
     } catch {
@@ -288,6 +318,10 @@ export const GestionSuperette: React.FC = () => {
 
   const margePreview = (parseFloat(formArticle.prixVente) || 0) - (parseFloat(formArticle.prixAchat) || 0);
   const recSelectedArt = articles.find(a => a.id === recArticleId);
+  const recParCarton = recSelectedArt?.unitesParCarton && recSelectedArt.unitesParCarton > 1 ? recSelectedArt.unitesParCarton : 0;
+  const recIsCarton = recMode === 'carton' && recParCarton > 1;
+  const recUnitesPreview = recIsCarton ? Math.round((parseFloat(recQuantite) || 0) * recParCarton * 100) / 100 : (parseFloat(recQuantite) || 0);
+  const recPrixUnitairePreview = recIsCarton ? Math.round((parseFloat(recPrixAchat) || 0) / recParCarton) : (parseFloat(recPrixAchat) || 0);
   const recMontantTotal = (parseFloat(recQuantite) || 0) * (parseFloat(recPrixAchat) || 0);
 
   return (
@@ -469,6 +503,9 @@ export const GestionSuperette: React.FC = () => {
                           <div className="font-semibold text-sand-900">{a.nom}</div>
                           <div className="text-[11px] text-sand-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                             <span>Unité : {a.unite}</span>
+                            {a.unitesParCarton && a.unitesParCarton > 1 && (
+                              <span className="text-teal-700 font-semibold">· ×{a.unitesParCarton}/carton</span>
+                            )}
                             {a.marque && <span>· {a.marque}</span>}
                             {a.conditionnement && <span>· {a.conditionnement}</span>}
                             {a.codeBarres && (
@@ -511,7 +548,14 @@ export const GestionSuperette: React.FC = () => {
                             <button
                               onClick={() => {
                                 setInventaireArticle(a);
-                                setInventaireQte(String(a.stockActuel));
+                                const parC = a.unitesParCarton && a.unitesParCarton > 1 ? a.unitesParCarton : 0;
+                                if (parC > 1) {
+                                  setInventaireCartons(String(Math.floor(a.stockActuel / parC)));
+                                  setInventaireQte(String(Math.round((a.stockActuel % parC) * 100) / 100));
+                                } else {
+                                  setInventaireCartons('0');
+                                  setInventaireQte(String(a.stockActuel));
+                                }
                               }}
                               className="p-1.5 rounded-lg text-sand-500 hover:text-sand-900 hover:bg-sand-100"
                               title="Ajuster le stock (Inventaire)"
@@ -679,7 +723,7 @@ export const GestionSuperette: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-sand-700 mb-1">Catégorie</label>
               <select
@@ -691,7 +735,7 @@ export const GestionSuperette: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-sand-700 mb-1">Unité</label>
+              <label className="block text-xs font-semibold text-sand-700 mb-1">Unité vente</label>
               <select
                 value={formArticle.unite}
                 onChange={e => setFormArticle(p => ({ ...p, unite: e.target.value }))}
@@ -699,6 +743,19 @@ export const GestionSuperette: React.FC = () => {
               >
                 {UNITES.map(u => <option key={u} value={u}>{u}</option>)}
               </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-sand-700 mb-1">Qté / carton</label>
+              <input
+                type="number"
+                min="2"
+                step="1"
+                value={formArticle.unitesParCarton}
+                onChange={e => setFormArticle(p => ({ ...p, unitesParCarton: e.target.value }))}
+                placeholder="Ex : 24"
+                title="Nombre d'unités dans un carton/pack acheté en gros"
+                className="w-full px-3 py-2 text-sm border border-sand-300 rounded-xl outline-none focus:border-teal-600"
+              />
             </div>
           </div>
 
@@ -813,23 +870,64 @@ export const GestionSuperette: React.FC = () => {
               onChange={e => {
                 setRecArticleId(e.target.value);
                 const found = articles.find(a => a.id === e.target.value);
-                if (found) setRecPrixAchat(String(found.prixAchat || ''));
+                const parC = found?.unitesParCarton && found.unitesParCarton > 1 ? found.unitesParCarton : 0;
+                setRecMode(parC > 1 ? 'carton' : 'unite');
+                if (found) {
+                  setRecPrixAchat(
+                    found.prixAchat > 0
+                      ? String(parC > 1 ? Math.round(found.prixAchat * parC) : found.prixAchat)
+                      : ''
+                  );
+                }
               }}
               className="w-full px-3 py-2 text-sm font-semibold border border-sand-300 rounded-xl bg-white outline-none focus:border-emerald-600"
               required
             >
               {articles.map(a => (
                 <option key={a.id} value={a.id}>
-                  {a.nom} (Stock : {a.stockActuel} {a.unite})
+                  {a.nom} (Stock : {a.stockActuel} {a.unite}{a.unitesParCarton && a.unitesParCarton > 1 ? ` · ×${a.unitesParCarton}/carton` : ''})
                 </option>
               ))}
             </select>
           </div>
 
+          {recParCarton > 1 && (
+            <div className="flex items-center p-1 rounded-xl bg-sand-100 border border-sand-200 gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setRecMode('carton');
+                  if (recSelectedArt && recSelectedArt.prixAchat > 0) {
+                    setRecPrixAchat(String(Math.round(recSelectedArt.prixAchat * recParCarton)));
+                  }
+                }}
+                className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  recMode === 'carton' ? 'bg-emerald-600 text-white shadow-xs' : 'text-sand-600 hover:text-sand-900'
+                }`}
+              >
+                Par carton / pack (×{recParCarton})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRecMode('unite');
+                  if (recSelectedArt && recSelectedArt.prixAchat > 0) {
+                    setRecPrixAchat(String(recSelectedArt.prixAchat));
+                  }
+                }}
+                className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  recMode === 'unite' ? 'bg-sand-900 text-white shadow-xs' : 'text-sand-600 hover:text-sand-900'
+                }`}
+              >
+                À l&apos;unité ({recSelectedArt?.unite || 'u'})
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-sand-700 mb-1">
-                Quantité reçue ({recSelectedArt?.unite || 'u'}) *
+                {recIsCarton ? `Nombre de cartons (×${recParCarton}) *` : `Quantité reçue (${recSelectedArt?.unite || 'u'}) *`}
               </label>
               <input
                 type="number"
@@ -838,12 +936,14 @@ export const GestionSuperette: React.FC = () => {
                 required
                 value={recQuantite}
                 onChange={e => setRecQuantite(e.target.value)}
-                placeholder="Ex : 24"
+                placeholder={recIsCarton ? 'Ex : 5' : 'Ex : 24'}
                 className="w-full px-3 py-2 text-sm font-semibold border border-sand-300 rounded-xl outline-none focus:border-emerald-600"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-sand-700 mb-1">Prix d&apos;achat unitaire (FCFA)</label>
+              <label className="block text-xs font-semibold text-sand-700 mb-1">
+                {recIsCarton ? 'Prix d’achat du carton (FCFA)' : 'Prix d’achat unitaire (FCFA)'}
+              </label>
               <input
                 type="number"
                 min="0"
@@ -855,10 +955,20 @@ export const GestionSuperette: React.FC = () => {
             </div>
           </div>
 
-          {recMontantTotal > 0 && (
-            <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs">
-              <span className="font-medium text-emerald-900">Coût total d&apos;achat</span>
-              <strong className="text-sm font-bold text-emerald-700">{formatCurrency(recMontantTotal)}</strong>
+          {(recMontantTotal > 0 || (recIsCarton && recUnitesPreview > 0)) && (
+            <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-1 text-xs">
+              {recIsCarton && (
+                <div className="flex items-center justify-between text-emerald-900">
+                  <span>Ajouté au stock :</span>
+                  <strong>+{recUnitesPreview} {recSelectedArt?.unite || 'u'} ({formatCurrency(recPrixUnitairePreview)} / {recSelectedArt?.unite || 'u'})</strong>
+                </div>
+              )}
+              {recMontantTotal > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-emerald-900">Coût total d&apos;achat</span>
+                  <strong className="text-sm font-bold text-emerald-700">{formatCurrency(recMontantTotal)}</strong>
+                </div>
+              )}
             </div>
           )}
 
@@ -915,18 +1025,57 @@ export const GestionSuperette: React.FC = () => {
           <p className="text-xs text-sand-600">
             Stock théorique actuel : <strong>{inventaireArticle?.stockActuel} {inventaireArticle?.unite}</strong>
           </p>
-          <div>
-            <label className="block text-xs font-semibold text-sand-700 mb-1">Stock réel compté en rayon</label>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              required
-              value={inventaireQte}
-              onChange={e => setInventaireQte(e.target.value)}
-              className="w-full px-3 py-2 text-base font-bold border border-sand-300 rounded-xl outline-none focus:border-teal-600"
-            />
-          </div>
+          {inventaireArticle?.unitesParCarton && inventaireArticle.unitesParCarton > 1 ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-sand-700 mb-1">
+                    Cartons fermés (×{inventaireArticle.unitesParCarton})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={inventaireCartons}
+                    onChange={e => setInventaireCartons(e.target.value)}
+                    className="w-full px-3 py-2 text-base font-bold border border-sand-300 rounded-xl outline-none focus:border-teal-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-sand-700 mb-1">
+                    + {inventaireArticle.unite}(s) en rayon
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={inventaireQte}
+                    onChange={e => setInventaireQte(e.target.value)}
+                    className="w-full px-3 py-2 text-base font-bold border border-sand-300 rounded-xl outline-none focus:border-teal-600"
+                  />
+                </div>
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-between text-xs">
+                <span className="font-semibold text-teal-900">Total compté :</span>
+                <strong className="text-sm font-extrabold text-teal-800">
+                  {Math.round(((parseFloat(inventaireCartons) || 0) * inventaireArticle.unitesParCarton + (parseFloat(inventaireQte) || 0)) * 100) / 100} {inventaireArticle.unite}
+                </strong>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-xs font-semibold text-sand-700 mb-1">Stock réel compté en rayon</label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                required
+                value={inventaireQte}
+                onChange={e => setInventaireQte(e.target.value)}
+                className="w-full px-3 py-2 text-base font-bold border border-sand-300 rounded-xl outline-none focus:border-teal-600"
+              />
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
