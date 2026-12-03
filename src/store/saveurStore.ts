@@ -1,6 +1,6 @@
+import { orgCollection, orgDoc } from '../firebase/orgCollection';
 import { create } from 'zustand';
-import { collection, addDoc, getDocs, deleteDoc, doc, query, where, orderBy, Timestamp } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { addDoc, getDocs, deleteDoc, query, where, orderBy, Timestamp } from 'firebase/firestore';
 
 export type Saveur = 'sale' | 'sucre';
 
@@ -33,7 +33,7 @@ export const useSaveurStore = create<SaveurStore>((set) => ({
     set({ isLoading: true });
     try {
       const q = query(
-        collection(db, 'saveur_achats'),
+        orgCollection('saveur_achats'),
         where('date', '>=', jourKey(debut)),
         where('date', '<=', jourKey(fin))
       );
@@ -48,18 +48,18 @@ export const useSaveurStore = create<SaveurStore>((set) => ({
   },
 
   ajouterAchat: async (achat) => {
-    const ref = await addDoc(collection(db, 'saveur_achats'), { ...achat, createdAt: Timestamp.now() });
+    const ref = await addDoc(orgCollection('saveur_achats'), { ...achat, createdAt: Timestamp.now() });
     set(state => ({ achats: [{ id: ref.id, ...achat }, ...state.achats] }));
   },
 
   supprimerAchat: async (id: string) => {
-    await deleteDoc(doc(db, 'saveur_achats', id));
+    await deleteDoc(orgDoc('saveur_achats', id));
     set(state => ({ achats: state.achats.filter(a => a.id !== id) }));
   },
 
   getPremiereDateAchat: async (saveur?: Saveur) => {
     try {
-      const q = query(collection(db, 'saveur_achats'), orderBy('date', 'asc'));
+      const q = query(orgCollection('saveur_achats'), orderBy('date', 'asc'));
       const snap = await getDocs(q);
       if (snap.empty) return null;
       let docs = snap.docs.map(d => d.data() as SaveurAchat);

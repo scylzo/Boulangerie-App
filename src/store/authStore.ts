@@ -30,6 +30,18 @@ export const useAuthStore = create<AuthStore>((set) => ({
   logout: async () => {
     try {
       await signOut(auth);
+      // Nettoyer les caches persistés pour éviter toute fuite visuelle lors d'un changement de client sur le même appareil
+      if (typeof window !== 'undefined' && window.localStorage) {
+        [
+          'superette-storage',
+          'depense-storage',
+          'stock-storage',
+          'facturation-storage',
+          'referentiel-storage',
+          'chezmina-organization-storage',
+          'chezmina_barcode_lookup_cache_v1',
+        ].forEach((k) => window.localStorage.removeItem(k));
+      }
       set({ user: null, isAuthenticated: false });
     } catch (error) {
       console.error('Logout error:', error);

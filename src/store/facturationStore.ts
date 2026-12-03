@@ -1,8 +1,8 @@
+import { orgCollection, orgDoc } from '../firebase/orgCollection';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { collection, updateDoc, doc, setDoc, deleteDoc, getDoc, getDocs, query, where, orderBy, limit } from 'firebase/firestore';
+import { updateDoc, setDoc, deleteDoc, getDoc, getDocs, query, where, orderBy, limit } from 'firebase/firestore';
 import { realTimeListeners } from '../firebase/collections';
-import { db } from '../firebase/config';
 import type { Facture, LigneFacture, ParametresFacturation, CommandeClient, InvendusClient, Client, Reglement, ModePaiement } from '../types';
 import { addToSyncQueue, flushSyncQueue } from '../utils/syncQueue';
 import { useReferentielStore } from './referentielStore';
@@ -121,7 +121,7 @@ export const useFacturationStore = create<FacturationStore>()(
           const finJour = new Date(targetDateStr + 'T23:59:59.999Z');
 
           const qFactures = query(
-            collection(db, 'factures'),
+            orgCollection('factures'),
             where('dateLivraison', '>=', debutJour),
             where('dateLivraison', '<=', finJour),
             limit(100)
@@ -195,7 +195,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
             if (!factureExistante) {
               try {
-                const docSnap = await getDoc(doc(db, 'factures', deterministicId));
+                const docSnap = await getDoc(orgDoc('factures', deterministicId));
                 if (docSnap.exists()) {
                   const data = docSnap.data();
                   factureExistante = {
@@ -238,7 +238,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
             if (!retoursClient) {
               try {
-                const docSnap = await getDoc(doc(db, 'clientReturns', `retours_${clientId}_${targetDateStr}`));
+                const docSnap = await getDoc(orgDoc('clientReturns', `retours_${clientId}_${targetDateStr}`));
                 if (docSnap.exists()) {
                   const data = docSnap.data();
                   retoursClient = {
@@ -409,7 +409,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
                 try {
                   await Promise.race([
-                    updateDoc(doc(db, 'factures', factureExistante.id), updates),
+                    updateDoc(orgDoc('factures', factureExistante.id), updates),
                     new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))
                   ]);
                 } catch (e) {
@@ -456,7 +456,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
                 try {
                   await Promise.race([
-                    setDoc(doc(db, 'factures', nouvelleFacture.id), factureFirebase, { merge: true }),
+                    setDoc(orgDoc('factures', nouvelleFacture.id), factureFirebase, { merge: true }),
                     new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))
                   ]);
                 } catch (e) {
@@ -507,7 +507,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
         if (!facture) {
           try {
-            const snap = await getDoc(doc(db, 'factures', deterministicId));
+            const snap = await getDoc(orgDoc('factures', deterministicId));
             if (snap.exists()) {
               const d = snap.data();
               facture = {
@@ -608,7 +608,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
         // 5. Sauvegarder dans Firestore
         try {
-          await updateDoc(doc(db, 'factures', facture.id), updates);
+          await updateDoc(orgDoc('factures', facture.id), updates);
         } catch (err) {
           console.warn('Erreur Firestore mise à jour facture retours:', err);
         }
@@ -665,7 +665,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
           // a. Extraire depuis la collection productionPrograms de Firestore
           try {
-            const progSnap = await getDocs(query(collection(db, 'productionPrograms')));
+            const progSnap = await getDocs(query(orgCollection('productionPrograms')));
             for (const docSnap of progSnap.docs) {
               const data = docSnap.data();
               const dateProd = data.dateProduction?.toDate ? data.dateProduction.toDate() : new Date(data.dateProduction);
@@ -707,7 +707,7 @@ export const useFacturationStore = create<FacturationStore>()(
           if (allCommandes.length === 0) {
             try {
               const snap = await getDocs(query(
-                collection(db, 'clientOrders'),
+                orgCollection('clientOrders'),
                 where('clientId', '==', clientId)
               ));
               snap.docs.forEach(d => {
@@ -737,7 +737,7 @@ export const useFacturationStore = create<FacturationStore>()(
           let retoursSnap;
           try {
             retoursSnap = await getDocs(query(
-              collection(db, 'clientReturns'),
+              orgCollection('clientReturns'),
               where('clientId', '==', clientId)
             ));
           } catch (e) {
@@ -759,7 +759,7 @@ export const useFacturationStore = create<FacturationStore>()(
           let facturesSnap;
           try {
             facturesSnap = await getDocs(query(
-              collection(db, 'factures'),
+              orgCollection('factures'),
               where('clientId', '==', clientId)
             ));
           } catch (e) {
@@ -790,7 +790,7 @@ export const useFacturationStore = create<FacturationStore>()(
           let clientInfo: Client | undefined = commandesValides[0]?.client;
           if (!clientInfo || !clientInfo.typeClient) {
             try {
-              const d = await getDoc(doc(db, 'clients', clientId));
+              const d = await getDoc(orgDoc('clients', clientId));
               if (d.exists()) {
                 clientInfo = { id: d.id, ...d.data() } as Client;
               }
@@ -811,7 +811,7 @@ export const useFacturationStore = create<FacturationStore>()(
             const ids = Array.from(allProduitIds);
             await Promise.all(ids.map(async (id) => {
               try {
-                const pDoc = await getDoc(doc(db, 'produits', id));
+                const pDoc = await getDoc(orgDoc('produits', id));
                 if (pDoc.exists()) {
                   const d = pDoc.data();
                   produitsCache.set(id, {
@@ -968,7 +968,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
             if (factureExistante) {
               if (retoursCompletes && factureExistante.statut !== 'validee') updatesFirestore.validatedAt = new Date();
-              await updateDoc(doc(db, 'factures', factureExistante.id), updatesFirestore);
+              await updateDoc(orgDoc('factures', factureExistante.id), updatesFirestore);
 
               // Mettre à jour dans le state local avec les objets complets
               misesAJour.push({
@@ -1006,7 +1006,7 @@ export const useFacturationStore = create<FacturationStore>()(
                 client: clientClean
               };
 
-              await setDoc(doc(db, 'factures', newId), newFactureForFirestore, { merge: true });
+              await setDoc(orgDoc('factures', newId), newFactureForFirestore, { merge: true });
               nouvelles.push(newFactureForUI as Facture);
             }
           }
@@ -1043,17 +1043,17 @@ export const useFacturationStore = create<FacturationStore>()(
         if (!background) set({ isLoading: true });
 
         try {
-          let facturesQuery = collection(db, 'factures');
+          let facturesQuery = orgCollection('factures');
 
           if (dateDebut && dateFin) {
             facturesQuery = query(
-              collection(db, 'factures'),
+              orgCollection('factures'),
               where('dateLivraison', '>=', dateDebut),
               where('dateLivraison', '<=', dateFin)
             ) as any;
           } else {
             facturesQuery = query(
-              collection(db, 'factures'),
+              orgCollection('factures'),
               orderBy('dateFacture', 'desc'),
               limit(60)
             ) as any;
@@ -1128,7 +1128,7 @@ export const useFacturationStore = create<FacturationStore>()(
         set({ isLoading: true });
 
         try {
-          const docRef = doc(db, 'factures', factureId);
+          const docRef = orgDoc('factures', factureId);
           const docSnap = await getDoc(docRef);
 
           if (docSnap.exists()) {
@@ -1162,7 +1162,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
       validerFacture: async (factureId: string) => {
         try {
-          const factureRef = doc(db, 'factures', factureId);
+          const factureRef = orgDoc('factures', factureId);
           const updateData = {
             statut: 'validee' as const,
             validatedAt: new Date(),
@@ -1200,7 +1200,7 @@ export const useFacturationStore = create<FacturationStore>()(
             updatedAt: new Date()
           };
 
-          await updateDoc(doc(db, 'factures', factureId), updateData);
+          await updateDoc(orgDoc('factures', factureId), updateData);
 
           set(state => ({
             factures: state.factures.map(f =>
@@ -1274,7 +1274,7 @@ export const useFacturationStore = create<FacturationStore>()(
           // 2. Synchronisation Firebase protégée avec timeout et tolérance quota
           try {
             if (surplus > 0) {
-              const clientRef = doc(db, 'clients', facture.clientId);
+              const clientRef = orgDoc('clients', facture.clientId);
               getDoc(clientRef).then(clientDoc => {
                 if (clientDoc.exists()) {
                   const soldeActuel = clientDoc.data().solde || 0;
@@ -1286,13 +1286,13 @@ export const useFacturationStore = create<FacturationStore>()(
             }
 
             await Promise.race([
-              updateDoc(doc(db, 'factures', factureId), updateData),
+              updateDoc(orgDoc('factures', factureId), updateData),
               new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))
             ]);
 
             // Journal des règlements (non bloquant)
             Promise.allSettled(nouveauxReglements.map(r =>
-              setDoc(doc(db, 'reglements', `${factureId}_${r.id}`), {
+              setDoc(orgDoc('reglements', `${factureId}_${r.id}`), {
                 factureId,
                 clientId: facture.clientId,
                 mode: r.mode,
@@ -1324,7 +1324,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
       getReglementsPeriode: async (debut: Date, fin: Date) => {
         try {
-          const q = query(collection(db, 'reglements'), where('date', '>=', debut), where('date', '<=', fin));
+          const q = query(orgCollection('reglements'), where('date', '>=', debut), where('date', '<=', fin));
           const snap = await getDocs(q);
           return snap.docs.map(d => {
             const x = d.data() as any;
@@ -1344,7 +1344,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
       getReglementsClientPeriode: async (clientId: string, debut: Date, fin: Date) => {
         try {
-          const q = query(collection(db, 'reglements'), where('clientId', '==', clientId));
+          const q = query(orgCollection('reglements'), where('clientId', '==', clientId));
           const snap = await getDocs(q);
           return snap.docs
             .map(d => {
@@ -1369,7 +1369,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
       getFacturesClient: async (clientId: string) => {
         try {
-          const q = query(collection(db, 'factures'), where('clientId', '==', clientId), limit(100));
+          const q = query(orgCollection('factures'), where('clientId', '==', clientId), limit(100));
           const snap = await getDocs(q);
           return snap.docs.map(doc => {
             const data = doc.data();
@@ -1392,7 +1392,7 @@ export const useFacturationStore = create<FacturationStore>()(
         const res: Record<string, { qty: number; valeur: number }> = {};
         try {
           const q = query(
-            collection(db, 'factures'),
+            orgCollection('factures'),
             where('dateLivraison', '>=', debut),
             where('dateLivraison', '<=', fin)
           );
@@ -1431,7 +1431,7 @@ export const useFacturationStore = create<FacturationStore>()(
         }> = [];
         try {
           const q = query(
-            collection(db, 'factures'),
+            orgCollection('factures'),
             where('dateLivraison', '>=', debut),
             where('dateLivraison', '<=', fin)
           );
@@ -1482,7 +1482,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
       getPremiereDateVenteLivraison: async () => {
         try {
-          const q = query(collection(db, 'factures'), orderBy('dateLivraison', 'asc'), limit(1));
+          const q = query(orgCollection('factures'), orderBy('dateLivraison', 'asc'), limit(1));
           const snap = await getDocs(q);
           if (snap.empty) return null;
           const d: any = (snap.docs[0].data() as any).dateLivraison;
@@ -1498,7 +1498,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
       backfillReglementsJournal: async () => {
         try {
-          const snap = await getDocs(query(collection(db, 'factures'), limit(50)));
+          const snap = await getDocs(query(orgCollection('factures'), limit(50)));
           const ops: Promise<any>[] = [];
           let n = 0;
           snap.docs.forEach(d => {
@@ -1507,7 +1507,7 @@ export const useFacturationStore = create<FacturationStore>()(
               if (!r?.id) return;
               const date = r.date?.toDate ? r.date.toDate() : (r.date ? new Date(r.date) : null);
               if (!date) return;
-              ops.push(setDoc(doc(db, 'reglements', `${d.id}_${r.id}`), {
+              ops.push(setDoc(orgDoc('reglements', `${d.id}_${r.id}`), {
                 factureId: d.id,
                 clientId: f.clientId,
                 mode: r.mode,
@@ -1539,7 +1539,7 @@ export const useFacturationStore = create<FacturationStore>()(
           const facture = get().factures.find(f => f.id === factureId);
           if (facture && facture.soldeUtilise && facture.soldeUtilise > 0) {
             try {
-              const clientRef = doc(db, 'clients', facture.clientId);
+              const clientRef = orgDoc('clients', facture.clientId);
               const snap = await getDoc(clientRef);
               if (snap.exists()) {
                 const s = snap.data().solde || 0;
@@ -1551,11 +1551,11 @@ export const useFacturationStore = create<FacturationStore>()(
             }
           }
 
-          await updateDoc(doc(db, 'factures', factureId), updateData);
+          await updateDoc(orgDoc('factures', factureId), updateData);
 
           // Supprimer les règlements associés de la collection 'reglements'
           try {
-            const qRegs = query(collection(db, 'reglements'), where('factureId', '==', factureId));
+            const qRegs = query(orgCollection('reglements'), where('factureId', '==', factureId));
             const snapRegs = await getDocs(qRegs);
             await Promise.all(snapRegs.docs.map(d => deleteDoc(d.ref)));
             console.log(`🗑️ Règlements associés à la facture annulée ${factureId} supprimés.`);
@@ -1581,7 +1581,7 @@ export const useFacturationStore = create<FacturationStore>()(
           const facture = get().factures.find(f => f.id === factureId);
           if (facture && facture.soldeUtilise && facture.soldeUtilise > 0) {
             try {
-              const clientRef = doc(db, 'clients', facture.clientId);
+              const clientRef = orgDoc('clients', facture.clientId);
               const snap = await getDoc(clientRef);
               if (snap.exists()) {
                 const s = snap.data().solde || 0;
@@ -1593,11 +1593,11 @@ export const useFacturationStore = create<FacturationStore>()(
             }
           }
 
-          await deleteDoc(doc(db, 'factures', factureId));
+          await deleteDoc(orgDoc('factures', factureId));
 
           // Supprimer les règlements associés de la collection 'reglements'
           try {
-            const qRegs = query(collection(db, 'reglements'), where('factureId', '==', factureId));
+            const qRegs = query(orgCollection('reglements'), where('factureId', '==', factureId));
             const snapRegs = await getDocs(qRegs);
             await Promise.all(snapRegs.docs.map(d => deleteDoc(d.ref)));
             console.log(`🗑️ Règlements associés à la facture supprimée ${factureId} supprimés.`);
@@ -1618,7 +1618,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
       ajouterAvoirClient: async (clientId: string, montant: number) => {
         try {
-          const clientRef = doc(db, 'clients', clientId);
+          const clientRef = orgDoc('clients', clientId);
           const snap = await getDoc(clientRef);
 
           if (snap.exists()) {
@@ -1641,7 +1641,7 @@ export const useFacturationStore = create<FacturationStore>()(
       chargerParametres: async () => {
         try {
 
-          const docRef = doc(db, 'parametres', 'facturation');
+          const docRef = orgDoc('parametres', 'facturation');
           const docSnap = await getDoc(docRef);
 
           if (docSnap.exists()) {
@@ -1679,7 +1679,7 @@ export const useFacturationStore = create<FacturationStore>()(
 
           const parametresMisAJour = { ...parametres, ...nouveauxParametres };
 
-          const docRef = doc(db, 'parametres', 'facturation');
+          const docRef = orgDoc('parametres', 'facturation');
           await setDoc(docRef, parametresMisAJour, { merge: true });
 
           set({ parametres: parametresMisAJour });
@@ -1749,7 +1749,7 @@ export const useFacturationStore = create<FacturationStore>()(
               // Récupérer le retour direct
               let retour: InvendusClient | null = null;
               try {
-                const docSnap = await getDoc(doc(db, 'clientReturns', `retours_${clientId}_${dateStr}`));
+                const docSnap = await getDoc(orgDoc('clientReturns', `retours_${clientId}_${dateStr}`));
                 if (docSnap.exists()) {
                   const d = docSnap.data();
                   retour = {
@@ -1824,7 +1824,7 @@ export const useFacturationStore = create<FacturationStore>()(
                   updateData.validatedAt = new Date();
                 }
 
-                await updateDoc(doc(db, 'factures', facture.id), updateData);
+                await updateDoc(orgDoc('factures', facture.id), updateData);
 
                 set(state => ({
                   factures: state.factures.map(f => f.id === facture.id ? { ...f, ...updateData, lignes: nouvellesLignes } : f)
@@ -1850,7 +1850,7 @@ export const useFacturationStore = create<FacturationStore>()(
           const dateFin = new Date(Math.max(...timestamps)); dateFin.setHours(23, 59, 59, 999);
 
           const retoursSnap = await getDocs(query(
-            collection(db, 'clientReturns'),
+            orgCollection('clientReturns'),
             where('dateLivraison', '>=', dateDebut),
             where('dateLivraison', '<=', dateFin)
           ));
@@ -1929,7 +1929,7 @@ export const useFacturationStore = create<FacturationStore>()(
               }
 
               try {
-                await updateDoc(doc(db, 'factures', facture.id), updateData);
+                await updateDoc(orgDoc('factures', facture.id), updateData);
               } catch (e) {
                 console.warn('Erreur mise à jour facture Firestore:', e);
               }
@@ -1962,7 +1962,7 @@ export const useFacturationStore = create<FacturationStore>()(
           };
 
           // Mettre à jour dans Firebase
-          await updateDoc(doc(db, 'factures', factureId), updateData);
+          await updateDoc(orgDoc('factures', factureId), updateData);
 
           // Mettre à jour dans le state local
           set(state => ({

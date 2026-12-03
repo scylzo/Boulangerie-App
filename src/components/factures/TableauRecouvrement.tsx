@@ -1,10 +1,10 @@
+import { orgCollection, orgDoc } from '../../firebase/orgCollection';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Icon } from '@iconify/react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { getDocs, query, setDoc, where } from 'firebase/firestore';
 import toast from 'react-hot-toast';
-import { db } from '../../firebase/config';
 import type { Client, Facture } from '../../types';
 
 type PeriodeQuinzaine = 'q1' | 'q2' | 'mois' | 'personnalise';
@@ -137,7 +137,7 @@ export const TableauRecouvrement: React.FC<TableauRecouvrementProps> = ({
     const chargerCommentaires = async () => {
       try {
         const q = query(
-          collection(db, 'recouvrementNotes'),
+          orgCollection('recouvrementNotes'),
           where('periodeKey', '==', periodeKey)
         );
         const snap = await getDocs(q);
@@ -163,7 +163,7 @@ export const TableauRecouvrement: React.FC<TableauRecouvrementProps> = ({
     try {
       const docId = `${periodeKey}_${clientId}`;
       await setDoc(
-        doc(db, 'recouvrementNotes', docId),
+        orgDoc('recouvrementNotes', docId),
         {
           periodeKey,
           clientId,

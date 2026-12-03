@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Icon } from '@iconify/react';
-import { collection, getDocs, query, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { collection, getDocs, query, where, doc, setDoc, deleteDoc } from 'firebase/firestore';
 import { db, firebaseConfig } from '../../firebase/config';
+import { useOrganizationStore } from '../../store/organizationStore';
+import { DEFAULT_ORGANIZATION_ID } from '../../types/organization';
 import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth'; // Careful with this!
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
@@ -28,6 +30,7 @@ import { getAuth } from 'firebase/auth';
 
 
 export const GestionUtilisateurs: React.FC = () => {
+  const { organization } = useOrganizationStore();
   const [users, setUsers] = useState<any[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newUser, setNewUser] = useState({
@@ -54,9 +57,20 @@ export const GestionUtilisateurs: React.FC = () => {
 
   const fetchUsers = async () => {
     try {
-      const q = query(collection(db, 'users'));
+      const orgId = organization.id || DEFAULT_ORGANIZATION_ID;
+      // Pour les nouveaux clients SaaS, filtrer côté serveur sur organizationId ;
+      // pour Chez Mina (legacy), inclure aussi les anciens docs sans champ organizationId.
+      const q = orgId === DEFAULT_ORGANIZATION_ID
+        ? query(collection(db, 'users'))
+        : query(collection(db, 'users'), where('organizationId', '==', orgId));
       const querySnapshot = await getDocs(q);
-      const usersList = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const usersList = querySnapshot.docs
+        .map(d => ({ id: d.id, ...d.data() } as any))
+        .filter(u => {
+          if (u.role === 'super_admin') return false;
+          const uOrg = u.organizationId || DEFAULT_ORGANIZATION_ID;
+          return uOrg === orgId;
+        });
       setUsers(usersList);
     } catch (error) {
       console.error('Error fetching users:', error);
@@ -113,12 +127,13 @@ export const GestionUtilisateurs: React.FC = () => {
           displayName: `${newUser.nom} ${newUser.prenom}`
         });
 
-        // Create User Document in Main Firestore
+        // Create User Document in Main Firestore (scopé à l'organisation courante)
         await setDoc(doc(db, 'users', user.uid), {
           email: newUser.email,
           nom: newUser.nom,
           prenom: newUser.prenom,
           role: newUser.role,
+          organizationId: organization.id || DEFAULT_ORGANIZATION_ID,
           permissions: newUser.role === 'admin' ? APP_MODULES.map(m => m.id) : newUser.permissions,
           active: true,
           createdAt: new Date(),

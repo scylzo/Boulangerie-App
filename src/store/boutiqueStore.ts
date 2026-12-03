@@ -1,6 +1,6 @@
+import { orgCollection, orgDoc } from '../firebase/orgCollection';
 import { create } from 'zustand';
-import { collection, query, where, getDocs, doc, setDoc, getDoc, orderBy, limit } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { query, where, getDocs, setDoc, getDoc, orderBy, limit } from 'firebase/firestore';
 import { dateToTimestamp } from '../firebase/collections';
 import type { StockBoutique, EquipeBoutique, VentesBoutique, Produit } from '../types';
 import { usePosStore } from './posStore';
@@ -127,7 +127,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
     try {
       const dateStr = date.toISOString().split('T')[0];
       const docId = `stock_${dateStr}`;
-      const docRef = doc(db, 'shopStock', docId);
+      const docRef = orgDoc('shopStock', docId);
       const docSnap = await getDoc(docRef);
 
       if (docSnap.exists()) {
@@ -149,7 +149,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
         dateEnd.setHours(23, 59, 59, 999);
 
         const stockQuery = query(
-          collection(db, 'shopStock'),
+          orgCollection('shopStock'),
           where('date', '>=', dateToTimestamp(dateStart)),
           where('date', '<=', dateToTimestamp(dateEnd))
         );
@@ -187,7 +187,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
       dateEnd.setHours(23, 59, 59, 999);
 
       const programmeQuery = query(
-        collection(db, 'productionPrograms'),
+        orgCollection('productionPrograms'),
         where('dateProduction', '>=', dateToTimestamp(dateStart)),
         where('dateProduction', '<=', dateToTimestamp(dateEnd))
       );
@@ -208,7 +208,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
       }
 
       // Charger les produits pour avoir les noms
-      const produitsSnapshot = await getDocs(collection(db, 'produits'));
+      const produitsSnapshot = await getDocs(orgCollection('produits'));
       const produitsMap = new Map();
       produitsSnapshot.docs.forEach(doc => {
         produitsMap.set(doc.id, doc.data());
@@ -238,7 +238,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
           updatedAt: new Date(),
         };
 
-        await setDoc(doc(db, 'shopStock', docId), {
+        await setDoc(orgDoc('shopStock', docId), {
           ...nouveauStock,
           date: date,
           createdAt: new Date(),
@@ -304,7 +304,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
         updatedAt: new Date()
       };
 
-      await setDoc(doc(db, 'shopStock', stockDocId), {
+      await setDoc(orgDoc('shopStock', stockDocId), {
         ...updatedStock,
         date: date,
         produits: updatedStock.produits.map(p => ({
@@ -399,7 +399,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
       );
 
       const updatedStock = { ...stockJour, produits: updatedProducts, updatedAt: new Date() };
-      await setDoc(doc(db, 'shopStock', stockJour.id), {
+      await setDoc(orgDoc('shopStock', stockJour.id), {
         ...updatedStock,
         date,
         produits: updatedStock.produits.map(p => ({ ...p, produit: p.produit ? { ...p.produit } : null }))
@@ -441,7 +441,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
       const updatedProducts = stockJour.produits.filter(p => p.produitId !== produitId);
       const updatedStock = { ...stockJour, produits: updatedProducts, updatedAt: new Date() };
 
-      await setDoc(doc(db, 'shopStock', stockJour.id), {
+      await setDoc(orgDoc('shopStock', stockJour.id), {
         ...updatedStock,
         date,
         produits: updatedStock.produits.map(p => ({ ...p, produit: p.produit ? { ...p.produit } : null }))
@@ -479,7 +479,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
       const nouveauMode = !stockJour.isJourneeContinue;
       const updatedStock = { ...stockJour, isJourneeContinue: nouveauMode, updatedAt: new Date() };
 
-      await setDoc(doc(db, 'shopStock', stockJour.id), { isJourneeContinue: nouveauMode, updatedAt: new Date() }, { merge: true });
+      await setDoc(orgDoc('shopStock', stockJour.id), { isJourneeContinue: nouveauMode, updatedAt: new Date() }, { merge: true });
 
       set({ stockJour: updatedStock });
       get().calculerVentesBoutique();
@@ -564,7 +564,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
 
   chargerProduits: async () => {
     try {
-      const snapshot = await getDocs(query(collection(db, 'produits')));
+      const snapshot = await getDocs(query(orgCollection('produits')));
       set({ produits: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Produit)) });
     } catch (error) {
       console.error("Erreur chargement produits:", error);
@@ -749,7 +749,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
             updatedAt: new Date()
           };
 
-          await setDoc(doc(db, 'shopStock', stockLendemain.id), {
+          await setDoc(orgDoc('shopStock', stockLendemain.id), {
             ...stockUpdated,
             date: dateLendemain,
             produits: stockUpdated.produits.map(p => ({
@@ -854,7 +854,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
             updatedAt: new Date()
           };
 
-          await setDoc(doc(db, 'shopStock', stockLendemain.id), {
+          await setDoc(orgDoc('shopStock', stockLendemain.id), {
             ...stockUpdated,
             date: dateLendemain,
             produits: stockUpdated.produits.map(p => ({
@@ -947,7 +947,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
     try {
       const docId = `${equipe.date.toISOString().split('T')[0]}_${periode}`;
       const payload = stripUndefinedDeep({ ...equipe, updatedAt: new Date() });
-      await setDoc(doc(db, 'shopShifts', docId), payload, { merge: true });
+      await setDoc(orgDoc('shopShifts', docId), payload, { merge: true });
       set({ isLoading: false });
     } catch (error) {
       set({ isLoading: false });
@@ -962,7 +962,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
     try {
       const docId = `ventes_${ventesJour.date.toISOString().split('T')[0]}`;
       const payload = stripUndefinedDeep({ ...ventesJour, updatedAt: new Date() });
-      await setDoc(doc(db, 'shopSales', docId), payload, { merge: true });
+      await setDoc(orgDoc('shopSales', docId), payload, { merge: true });
       set({ isLoading: false });
     } catch (error) {
       set({ isLoading: false });
@@ -973,7 +973,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
   chargerEquipe: async (date: Date, periode: 'matin' | 'soir') => {
     try {
       const docId = `${date.toISOString().split('T')[0]}_${periode}`;
-      const docSnap = await getDoc(doc(db, 'shopShifts', docId));
+      const docSnap = await getDoc(orgDoc('shopShifts', docId));
       if (docSnap.exists()) {
         const data = docSnap.data();
         const equipe = { ...data, date: data.date.toDate(), createdAt: data.createdAt.toDate(), updatedAt: data.updatedAt.toDate() } as EquipeBoutique;
@@ -987,7 +987,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
   chargerVentes: async (date: Date) => {
     try {
       const docId = `ventes_${date.toISOString().split('T')[0]}`;
-      const docSnap = await getDoc(doc(db, 'shopSales', docId));
+      const docSnap = await getDoc(orgDoc('shopSales', docId));
       if (docSnap.exists()) {
         const data = docSnap.data();
         set({ ventesJour: { ...data, date: data.date.toDate(), createdAt: data.createdAt.toDate(), updatedAt: data.updatedAt.toDate() } as VentesBoutique });
@@ -1020,8 +1020,8 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
       };
 
       const [salesSnap, shiftsSnap] = await Promise.all([
-        getDocs(query(collection(db, 'shopSales'), where('date', '>=', dateToTimestamp(dateDebut)), where('date', '<=', dateToTimestamp(dateFin)))),
-        getDocs(query(collection(db, 'shopShifts'), where('date', '>=', dateToTimestamp(dateDebut)), where('date', '<=', dateToTimestamp(dateFin))))
+        getDocs(query(orgCollection('shopSales'), where('date', '>=', dateToTimestamp(dateDebut)), where('date', '<=', dateToTimestamp(dateFin)))),
+        getDocs(query(orgCollection('shopShifts'), where('date', '>=', dateToTimestamp(dateDebut)), where('date', '<=', dateToTimestamp(dateFin))))
       ]);
 
       // 1. Calcul par jour depuis shopSales (prioritaire quand renseigné)
@@ -1063,7 +1063,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
   getVentesBoutiqueParProduit: async (dateDebut: Date, dateFin: Date) => {
     const res: Record<string, { qty: number; valeur: number }> = {};
     try {
-      const q = query(collection(db, 'shopSales'), where('date', '>=', dateToTimestamp(dateDebut)), where('date', '<=', dateToTimestamp(dateFin)));
+      const q = query(orgCollection('shopSales'), where('date', '>=', dateToTimestamp(dateDebut)), where('date', '<=', dateToTimestamp(dateFin)));
       const snapshot = await getDocs(q);
       if (get().produits.length === 0) await get().chargerProduits();
       const catalogue = get().produits;
@@ -1100,7 +1100,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
       statut: string;
     }> = [];
     try {
-      const q = query(collection(db, 'shopSales'), where('date', '>=', dateToTimestamp(dateDebut)), where('date', '<=', dateToTimestamp(dateFin)));
+      const q = query(orgCollection('shopSales'), where('date', '>=', dateToTimestamp(dateDebut)), where('date', '<=', dateToTimestamp(dateFin)));
       const snapshot = await getDocs(q);
       if (get().produits.length === 0) await get().chargerProduits();
       const catalogue = get().produits;
@@ -1141,7 +1141,7 @@ export const useBoutiqueStore = create<BoutiqueStore>((set, get) => ({
 
   getPremiereDateVenteBoutique: async () => {
     try {
-      const q = query(collection(db, 'shopSales'), orderBy('date', 'asc'), limit(1));
+      const q = query(orgCollection('shopSales'), orderBy('date', 'asc'), limit(1));
       const snap = await getDocs(q);
       if (snap.empty) return null;
       const d: any = (snap.docs[0].data() as any).date;

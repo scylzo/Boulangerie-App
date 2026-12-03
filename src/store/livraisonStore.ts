@@ -1,5 +1,6 @@
+import { orgCollection, orgDoc } from '../firebase/orgCollection';
 import { create } from 'zustand';
-import { collection, setDoc, getDoc, getDocs, query, where, doc, writeBatch, deleteDoc } from 'firebase/firestore';
+import { setDoc, getDoc, getDocs, query, where, writeBatch, deleteDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import type { LivraisonClient, InvendusClient, Client, Produit, ParametresLivraison } from '../types';
 import { addToSyncQueue, flushSyncQueue } from '../utils/syncQueue';
@@ -57,7 +58,7 @@ export const useLivraisonStore = create<LivraisonStore>((set, get) => ({
   // Actions Paramètres Livraison
   chargerParametresLivraison: async () => {
     try {
-      const docRef = doc(db, 'parametres', 'livraison');
+      const docRef = orgDoc('parametres', 'livraison');
       const docSnap = await getDoc(docRef);
       if (docSnap.exists()) {
         const data = docSnap.data() as ParametresLivraison;
@@ -82,7 +83,7 @@ export const useLivraisonStore = create<LivraisonStore>((set, get) => ({
         ...nouveauxParametres,
         updatedAt: new Date()
       };
-      const docRef = doc(db, 'parametres', 'livraison');
+      const docRef = orgDoc('parametres', 'livraison');
       await setDoc(docRef, parametresMisAJour, { merge: true });
       set({ parametresLivraison: parametresMisAJour });
     } catch (error) {
@@ -120,7 +121,7 @@ export const useLivraisonStore = create<LivraisonStore>((set, get) => ({
       const endDate = new Date(dateStr + 'T23:59:59.999Z');
 
       const retoursQuery = query(
-        collection(db, 'clientReturns'),
+        orgCollection('clientReturns'),
         where('dateLivraison', '>=', startDate),
         where('dateLivraison', '<=', endDate)
       );
@@ -198,7 +199,7 @@ export const useLivraisonStore = create<LivraisonStore>((set, get) => ({
     set({ isLoading: true });
     try {
       const retoursQuery = query(
-        collection(db, 'clientReturns'),
+        orgCollection('clientReturns'),
         where('dateLivraison', '>=', startDate),
         where('dateLivraison', '<=', endDate)
       );
@@ -354,7 +355,7 @@ export const useLivraisonStore = create<LivraisonStore>((set, get) => ({
         console.log(`💾 Sauvegarde retours client vers document ID: ${docId}`);
 
         // Utiliser setDoc() avec merge pour créer ou mettre à jour
-        const docRef = doc(db, 'clientReturns', docId);
+        const docRef = orgDoc('clientReturns', docId);
         await setDoc(docRef, firestoreData, { merge: true });
       }
 
@@ -399,7 +400,7 @@ export const useLivraisonStore = create<LivraisonStore>((set, get) => ({
 
     // 2. Synchronisation Firebase avec tolérance quota & timeout
     try {
-      const docRef = doc(db, 'clientReturns', docId);
+      const docRef = orgDoc('clientReturns', docId);
       await Promise.race([
         setDoc(docRef, retourVide, { merge: true }),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))
@@ -446,7 +447,7 @@ export const useLivraisonStore = create<LivraisonStore>((set, get) => ({
 
     // 2. Synchronisation Firebase avec tolérance quota & timeout
     try {
-      const docRef = doc(db, 'clientReturns', docId);
+      const docRef = orgDoc('clientReturns', docId);
       await Promise.race([
         setDoc(docRef, retourClient, { merge: true }),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))
@@ -494,7 +495,7 @@ export const useLivraisonStore = create<LivraisonStore>((set, get) => ({
       const batch = writeBatch(db);
       clientIds.forEach(clientId => {
         const docId = `retours_${clientId}_${dateStr}`;
-        const docRef = doc(db, 'clientReturns', docId);
+        const docRef = orgDoc('clientReturns', docId);
         const retourVide: InvendusClient = {
           clientId,
           dateLivraison: date,
@@ -557,7 +558,7 @@ export const useLivraisonStore = create<LivraisonStore>((set, get) => ({
 
       // Mettre à jour Firebase
       // NOTE: On ne supprime pas, on met juste à jour le statut
-      const docRef = doc(db, 'clientReturns', docId);
+      const docRef = orgDoc('clientReturns', docId);
       await setDoc(docRef, updatedReturn, { merge: true });
 
       // Mettre à jour state local
@@ -588,7 +589,7 @@ export const useLivraisonStore = create<LivraisonStore>((set, get) => ({
       console.log(`🗑️ Suppression des invendus pour client ${clientId} date ${dateStr}, docId: ${docId}`);
 
       // Supprimer de Firebase
-      await deleteDoc(doc(db, 'clientReturns', docId));
+      await deleteDoc(orgDoc('clientReturns', docId));
 
       // Supprimer de l'état local
       set(state => ({

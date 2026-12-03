@@ -4,6 +4,13 @@ rules_version = '2';
 // Assumed Data Model
 // ===============================================================
 //
+// Multi-Tenant Architecture (Phase 2 - Strict Data Isolation):
+//   - Legacy client ('chez-mina'): operational data stored in root
+//     collections (allowlisted via isOperationalCollection) + root `pos_tickets`.
+//   - All new SaaS clients (orgId != 'chez-mina'): operational data stored in
+//     subcollections under `organizations/{orgId}/{col}/{docId}` and
+//     `organizations/{orgId}/pos_tickets/{docId}`.
+//
 // Collection: organizations
 // Document ID: {orgId} (slug, e.g., 'chez-mina', 'superette-dakar')
 // Fields:
@@ -20,6 +27,13 @@ rules_version = '2';
 //   - createdAt: timestamp (required on create, optional on update)
 //   - updatedAt: timestamp (required)
 //
+// Subcollections under organizations/{orgId}:
+//   - pos_tickets/{docId}:
+//       Read/Create/Update: super_admin or members of {orgId}
+//       Delete: super_admin or admins of {orgId}
+//   - {col}/{docId} (where isOperationalCollection(col)):
+//       Read/Write: super_admin or members of {orgId}
+//
 // Collection: users
 // Document ID: {uid} (Firebase Auth UID)
 // Fields:
@@ -28,24 +42,24 @@ rules_version = '2';
 //   - nom: string (required, 0..100 chars)
 //   - prenom: string (required, 0..100 chars)
 //   - role: string (required, enum: 'super_admin' | 'admin' | 'gestionnaire' | 'boulanger' | 'livreur' | 'vendeuse')
-//   - organizationId: string (optional, 1..100 chars; defaults to 'chez-mina' for legacy users)
+//   - organizationId: string (optional, 1..100 chars; omitted for super_admin, defaults to 'chez-mina' for legacy users)
 //   - permissions: list (optional, <= 50 items) - Enabled module IDs
 //   - active: bool (optional)
 //   - createdAt: timestamp (optional)
 //   - updatedAt: timestamp (optional)
 //
-// Collection: pos_tickets
+// Root Collection: pos_tickets (Chez Mina legacy only)
 // Document ID: {docId}
-//   - Read/Create/Update: authenticated users
-//   - Delete: admin or super_admin only
+//   - Read/Create/Update: super_admin or members of 'chez-mina'
+//   - Delete: super_admin or admins of 'chez-mina'
 //
-// Operational Collections (ChezMina legacy & active modules):
+// Root Operational Collections (Chez Mina legacy only):
 //   clients, produits, livreurs, productionPrograms, clientOrders,
 //   shopStock, shopShifts, shopSales, clientReturns, dailyReports,
 //   factures, parametres, matieres, mouvements, fournisseurs,
 //   depenses, reglements, recouvrementNotes, saveur_achats,
 //   pos_sessions, superette_articles, superette_mouvements
-//   - Read/Write: authenticated users (preserving existing behavior)
+//   - Read/Write: super_admin or members of 'chez-mina'
 //
 // ===============================================================
 
@@ -96,13 +110,17 @@ service cloud.firestore {
         && getUserData().get('role', '') in ['admin', 'super_admin'];
     }
 
-    // Identifiant d'organisation de l'utilisateur connecté
+    // Extrait l'organizationId d'un document utilisateur
     // (rétrocompatibilité : 'chez-mina' si le champ organizationId est absent ou vide)
-    function userOrgId() {
-      let data = getUserData();
+    function docOrgId(data) {
       return ('organizationId' in data && data.organizationId is string && data.organizationId.size() > 0)
         ? data.organizationId
         : 'chez-mina';
+    }
+
+    // Identifiant d'organisation de l'utilisateur connecté
+    function userOrgId() {
+      return docOrgId(getUserData());
     }
 
     function belongsToOrganization(orgId) {
@@ -157,14 +175,18 @@ service cloud.firestore {
         && data.nom is string && data.nom.size() <= 100
         && data.prenom is string && data.prenom.size() <= 100
         && data.role in ['super_admin', 'admin', 'gestionnaire', 'boulanger', 'livreur', 'vendeuse']
-        && (!('organizationId' in data) || (data.organizationId is string && data.organizationId.size() > 0 && data.organizationId.size() <= 100))
+        && (
+          !('organizationId' in data)
+          || (data.role == 'super_admin' && data.organizationId == null)
+          || (data.organizationId is string && data.organizationId.size() > 0 && data.organizationId.size() <= 100)
+        )
         && (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 50))
         && (!('active' in data) || data.active is bool)
         && (!('createdAt' in data) || data.createdAt is timestamp)
         && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
-    // Liste explicite des collections opérationnelles existantes (aucun catch-all permissif
+    // Liste explicite des collections opérationnelles autorisées (aucun catch-all permissif
     // ne pouvant contourner organizations, users ou pos_tickets)
     function isOperationalCollection(col) {
       return col in [
@@ -197,7 +219,7 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // 1. Organisations SaaS (multi-tenant)
+    // 1. Organisations SaaS (multi-tenant) + sous-collections isolées par client
     match /organizations/{orgId} {
       // Les clients ne peuvent jamais lister les autres clients SaaS
       allow list: if isSuperAdmin();
@@ -216,49 +238,81 @@ service cloud.firestore {
         && isValidOrganization(request.resource.data);
 
       allow delete: if isSuperAdmin();
+
+      // 1a. Tickets de caisse POS isolés par organisation SaaS
+      match /pos_tickets/{docId} {
+        allow read, create, update: if isSuperAdmin() || belongsToOrganization(orgId);
+        allow delete: if isSuperAdmin() || (belongsToOrganization(orgId) && isAdmin());
+      }
+
+      // 1b. Collections opérationnelles isolées par organisation SaaS
+      match /{col}/{docId} {
+        allow read, write: if isOperationalCollection(col)
+          && (isSuperAdmin() || belongsToOrganization(orgId));
+      }
     }
 
-    // 2. Utilisateurs
+    // 2. Utilisateurs (isolation stricte par organisation)
     match /users/{uid} {
-      // Lecture : tout utilisateur connecté (comportement existant préservé)
-      allow read: if isAuthenticated();
+      // Lecture unitaire : super_admin, propriétaire du profil, ou membre de la même organisation
+      // (un non-super_admin ne peut jamais lire un document super_admin)
+      allow get: if isSuperAdmin()
+        || isOwner(uid)
+        || (resource.data.get('role', '') != 'super_admin' && belongsToOrganization(docOrgId(resource.data)));
 
-      // Création : super_admin, ou admin (sans pouvoir créer de super_admin ni cibler une autre org)
+      // Liste :
+      // - super_admin : accès complet
+      // - admin Chez Mina (legacy) : autorise query(collection(db, 'users')) pour inclure
+      //   les anciens documents sans champ organizationId
+      // - admin nouveau client SaaS : impose le filtre serveur where('organizationId', '==', orgId)
+      allow list: if isSuperAdmin()
+        || (isAdmin() && belongsToOrganization('chez-mina'))
+        || (isAdmin() && resource.data.organizationId == userOrgId());
+
+      // Création : super_admin, ou admin pour son propre tenant uniquement
+      // (sans pouvoir créer de super_admin ni cibler une autre organisation)
       allow create: if isValidUser(request.resource.data) && (
         isSuperAdmin()
         || (
           isAdmin()
           && request.resource.data.role != 'super_admin'
-          && (!('organizationId' in request.resource.data) || request.resource.data.organizationId == userOrgId())
+          && docOrgId(request.resource.data) == userOrgId()
         )
       );
 
-      // Mise à jour : super_admin, ou admin (sans pouvoir modifier un super_admin,
-      // attribuer le rôle super_admin, ni changer organizationId)
+      // Mise à jour : super_admin, ou admin pour un utilisateur non-super_admin
+      // de son propre tenant (sans pouvoir attribuer super_admin ni changer organizationId)
       allow update: if isValidUser(request.resource.data) && (
         isSuperAdmin()
         || (
           isAdmin()
           && resource.data.get('role', '') != 'super_admin'
           && request.resource.data.role != 'super_admin'
+          && belongsToOrganization(docOrgId(resource.data))
+          && docOrgId(request.resource.data) == docOrgId(resource.data)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['organizationId'])
         )
       );
 
-      // Suppression : super_admin, ou admin si la cible n'est pas super_admin
+      // Suppression : super_admin, ou admin pour un utilisateur non-super_admin de son propre tenant
       allow delete: if isSuperAdmin()
-        || (isAdmin() && resource.data.get('role', '') != 'super_admin');
+        || (
+          isAdmin()
+          && resource.data.get('role', '') != 'super_admin'
+          && belongsToOrganization(docOrgId(resource.data))
+        );
     }
 
-    // 3. Tickets de caisse POS (suppression réservée aux admins et super_admins)
+    // 3. Tickets de caisse POS racine (legacy Chez Mina uniquement)
     match /pos_tickets/{docId} {
-      allow read, create, update: if isAuthenticated();
-      allow delete: if isAdmin();
+      allow read, create, update: if isSuperAdmin() || belongsToOrganization('chez-mina');
+      allow delete: if isSuperAdmin() || (belongsToOrganization('chez-mina') && isAdmin());
     }
 
-    // 4. Collections opérationnelles existantes (comportement existant préservé)
+    // 4. Collections opérationnelles racine (legacy Chez Mina uniquement)
     match /{col}/{docId} {
-      allow read, write: if isAuthenticated() && isOperationalCollection(col);
+      allow read, write: if isOperationalCollection(col)
+        && (isSuperAdmin() || belongsToOrganization('chez-mina'));
     }
 
     // 5. Default deny pour tout autre chemin / sous-collection

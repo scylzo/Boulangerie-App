@@ -14,6 +14,7 @@ import {
   Timestamp
 } from 'firebase/firestore';
 import { db } from './config';
+import { orgCollection } from './orgCollection';
 
 // Collections de base
 export const collectionsRef = {
@@ -85,18 +86,18 @@ const cleanUndefined = (data: any): any => {
   return data;
 };
 
-// Fonctions CRUD génériques
+// Fonctions CRUD génériques (scopées automatiquement à l'organisation active)
 export const firestoreService = {
   // CREATE
   async create<T extends Record<string, any>>(collectionName: keyof typeof collectionsRef, data: T) {
-    const colRef = collectionsRef[collectionName];
+    const colRef = orgCollection(collectionName);
     const cleaned = cleanUndefined(data);
     return await addDoc(colRef, cleaned);
   },
 
   // READ
   async getById<T>(collectionName: keyof typeof collectionsRef, id: string): Promise<T | null> {
-    const docRef = doc(collectionsRef[collectionName], id);
+    const docRef = doc(orgCollection(collectionName), id);
     const docSnap = await getDoc(docRef);
 
     if (docSnap.exists()) {
@@ -106,7 +107,7 @@ export const firestoreService = {
   },
 
   async getAll<T>(collectionName: keyof typeof collectionsRef): Promise<T[]> {
-    const q = query(collectionsRef[collectionName], limit(100));
+    const q = query(orgCollection(collectionName), limit(100));
     const querySnapshot = await getDocs(q);
     return querySnapshot.docs.map(doc => ({
       id: doc.id,
@@ -118,7 +119,7 @@ export const firestoreService = {
     collectionName: keyof typeof collectionsRef,
     constraints: any[]
   ): Promise<T[]> {
-    const q = query(collectionsRef[collectionName], ...constraints);
+    const q = query(orgCollection(collectionName), ...constraints);
     const querySnapshot = await getDocs(q);
     return querySnapshot.docs.map(doc => ({
       id: doc.id,
@@ -128,14 +129,14 @@ export const firestoreService = {
 
   // UPDATE
   async update(collectionName: keyof typeof collectionsRef, id: string, data: Partial<any>) {
-    const docRef = doc(collectionsRef[collectionName], id);
+    const docRef = doc(orgCollection(collectionName), id);
     const cleaned = cleanUndefined(data);
     return await updateDoc(docRef, cleaned);
   },
 
   // DELETE
   async delete(collectionName: keyof typeof collectionsRef, id: string) {
-    const docRef = doc(collectionsRef[collectionName], id);
+    const docRef = doc(orgCollection(collectionName), id);
     return await deleteDoc(docRef);
   }
 };
@@ -231,7 +232,7 @@ export const realTimeListeners = {
     const dateEnd = new Date(Date.UTC(y, m - 1, d, 23, 59, 59, 999));
 
     const q = query(
-      collectionsRef.productionPrograms,
+      orgCollection('productionPrograms'),
       where('dateProduction', '>=', dateToTimestamp(dateStart)),
       where('dateProduction', '<=', dateToTimestamp(dateEnd))
     );
@@ -254,14 +255,14 @@ export const realTimeListeners = {
 
     if (dateDebut && dateFin) {
       q = query(
-        collectionsRef.factures,
+        orgCollection('factures'),
         where('dateLivraison', '>=', dateToTimestamp(dateDebut)),
         where('dateLivraison', '<=', dateToTimestamp(dateFin)),
         orderBy('dateLivraison', 'desc')
       );
     } else {
       q = query(
-        collectionsRef.factures,
+        orgCollection('factures'),
         orderBy('dateFacture', 'desc'),
         limit(50)
       );
@@ -297,9 +298,10 @@ export const realTimeListeners = {
     callback: (data: T[]) => void,
     constraints: any[] = []
   ) {
+    const colRef = orgCollection(collectionName);
     const q = constraints.length > 0
-      ? query(collectionsRef[collectionName], ...constraints)
-      : collectionsRef[collectionName];
+      ? query(colRef, ...constraints)
+      : colRef;
 
     return onSnapshot(q, (querySnapshot) => {
       const data = querySnapshot.docs.map(doc => ({

@@ -1,6 +1,6 @@
+import { orgCollection, orgDoc } from '../firebase/orgCollection';
 import { create } from 'zustand';
-import { collection, doc, setDoc, getDoc, getDocs, query, where } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { setDoc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import type { RapportJournalier, IndicateursPerformance } from '../types';
 import { useProductionStore } from './productionStore';
 import { useBoutiqueStore } from './boutiqueStore';
@@ -58,7 +58,7 @@ export const useRapportStore = create<RapportStore>((set, get) => ({
       try {
         console.log('🔍 Test direct Firebase...');
         const testQuery = query(
-          collection(db, 'productionPrograms'),
+          orgCollection('productionPrograms'),
           where('date', '>=', new Date(date.toISOString().split('T')[0] + 'T00:00:00.000Z')),
           where('date', '<=', new Date(date.toISOString().split('T')[0] + 'T23:59:59.999Z'))
         );
@@ -389,7 +389,7 @@ export const useRapportStore = create<RapportStore>((set, get) => ({
       try {
         const dateStr = date.toISOString().split('T')[0];
         const docId = `rapport_${dateStr}`;
-        const docRef = doc(db, 'dailyReports', docId);
+        const docRef = orgDoc('dailyReports', docId);
         await setDoc(docRef, rapportJournalier, { merge: true });
         console.log('✅ Rapport sauvegardé automatiquement en Firebase');
       } catch (saveError) {
@@ -412,7 +412,7 @@ export const useRapportStore = create<RapportStore>((set, get) => ({
 
       // ID prévisible basé sur la date
       const docId = `rapport_${dateStr}`;
-      const docRef = doc(db, 'dailyReports', docId);
+      const docRef = orgDoc('dailyReports', docId);
       const docSnap = await getDoc(docRef);
 
       if (docSnap.exists()) {
@@ -458,7 +458,7 @@ export const useRapportStore = create<RapportStore>((set, get) => ({
 
       console.log(`💾 Sauvegarde du rapport validé vers document ID: ${docId}`);
 
-      const docRef = doc(db, 'dailyReports', docId);
+      const docRef = orgDoc('dailyReports', docId);
       await setDoc(docRef, rapportValide, { merge: true });
 
       set({ rapportJour: rapportValide });
@@ -478,7 +478,7 @@ export const useRapportStore = create<RapportStore>((set, get) => ({
 
       // Requête pour charger tous les rapports dans la période
       const reportsQuery = query(
-        collection(db, 'dailyReports'),
+        orgCollection('dailyReports'),
         where('date', '>=', dateDebut),
         where('date', '<=', dateFin)
       );

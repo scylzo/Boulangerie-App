@@ -1,11 +1,10 @@
+import { orgCollection, orgDoc } from '../firebase/orgCollection';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
-    collection,
     addDoc,
     deleteDoc,
     updateDoc,
-    doc,
     query,
     where,
     getDocs,
@@ -13,7 +12,6 @@ import {
     limit,
     Timestamp
 } from 'firebase/firestore';
-import { db } from '../firebase/config';
 import type { Depense, CategorieDepense } from '../types';
 
 interface DepenseStore {
@@ -43,7 +41,7 @@ export const useDepenseStore = create<DepenseStore>()(
             chargerDepenses: async (dateDebut, dateFin) => {
                 set({ isLoading: true, error: null });
                 try {
-                    const depensesRef = collection(db, 'depenses');
+                    const depensesRef = orgCollection('depenses');
                     const promises = [];
 
                     // Requete 1 : Dépenses par date de paiement (Range standard)
@@ -142,7 +140,7 @@ export const useDepenseStore = create<DepenseStore>()(
                         depenseData[key] === undefined && delete depenseData[key]
                     );
 
-                    const docRef = await addDoc(collection(db, 'depenses'), depenseData);
+                    const docRef = await addDoc(orgCollection('depenses'), depenseData);
 
                     const nouvelleDepense: Depense = {
                         ...nouveauRecu,
@@ -165,7 +163,7 @@ export const useDepenseStore = create<DepenseStore>()(
             supprimerDepense: async (id) => {
                 set({ isLoading: true, error: null });
                 try {
-                    await deleteDoc(doc(db, 'depenses', id));
+                    await deleteDoc(orgDoc('depenses', id));
                     set(state => ({
                         depenses: state.depenses.filter(d => d.id !== id),
                         isLoading: false
@@ -180,7 +178,7 @@ export const useDepenseStore = create<DepenseStore>()(
             modifierDepense: async (id, updates) => {
                 set({ isLoading: true, error: null });
                 try {
-                    const docRef = doc(db, 'depenses', id);
+                    const docRef = orgDoc('depenses', id);
                     const updateData: any = {
                         ...updates,
                         updatedAt: Timestamp.now()

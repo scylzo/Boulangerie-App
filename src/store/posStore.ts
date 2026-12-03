@@ -1,6 +1,6 @@
+import { orgCollection, orgDoc } from '../firebase/orgCollection';
 import { create } from 'zustand';
-import { collection, addDoc, getDocs, getCountFromServer, query, where, orderBy, limit, Timestamp, doc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { addDoc, getDocs, getCountFromServer, query, where, orderBy, limit, Timestamp, updateDoc, deleteDoc } from 'firebase/firestore';
 
 export type ModePaiement = 'espece' | 'om' | 'wave';
 export type TypeCommande = 'sur_place' | 'emporter' | 'livraison';
@@ -137,7 +137,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
 
   chargerSessionActive: async () => {
     try {
-      const q = query(collection(db, 'pos_sessions'), where('statut', '==', 'ouverte'));
+      const q = query(orgCollection('pos_sessions'), where('statut', '==', 'ouverte'));
       const snap = await getDocs(q);
       if (snap.empty) { set({ sessionActive: null }); return; }
       // La plus récente si plusieurs
@@ -161,7 +161,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
       fondCaisse,
       statut: 'ouverte' as const,
     };
-    const ref = await addDoc(collection(db, 'pos_sessions'), payload);
+    const ref = await addDoc(orgCollection('pos_sessions'), payload);
     set({ sessionActive: { id: ref.id, ...payload, ouvertureAt: now } });
   },
 
@@ -170,7 +170,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
     if (!session?.id) return null;
     let tickets: TicketPOS[] = [];
     try {
-      const q = query(collection(db, 'pos_tickets'), where('sessionId', '==', session.id));
+      const q = query(orgCollection('pos_tickets'), where('sessionId', '==', session.id));
       const snap = await getDocs(q);
       tickets = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as TicketPOS[];
     } catch (e) {
@@ -196,7 +196,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
     // Tickets de la session
     let tickets: TicketPOS[] = [];
     try {
-      const q = query(collection(db, 'pos_tickets'), where('sessionId', '==', session.id));
+      const q = query(orgCollection('pos_tickets'), where('sessionId', '==', session.id));
       const snap = await getDocs(q);
       tickets = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as TicketPOS[];
     } catch (e) {
@@ -225,7 +225,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
       ecart,
     };
     try {
-      await updateDoc(doc(db, 'pos_sessions', session.id), { ...cloture, fermetureAt: Timestamp.now() });
+      await updateDoc(orgDoc('pos_sessions', session.id), { ...cloture, fermetureAt: Timestamp.now() });
     } catch (e) {
       console.error('Erreur clôture session:', e);
       throw e;
@@ -240,7 +240,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
   chargerTicketsDuJour: async (date: Date) => {
     try {
       const q = query(
-        collection(db, 'pos_tickets'),
+        orgCollection('pos_tickets'),
         where('date', '==', jourKey(date)),
         orderBy('numero', 'asc')
       );
@@ -249,7 +249,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
     } catch (e) {
       // orderBy peut nécessiter un index ; on retombe sur un chargement simple
       try {
-        const q2 = query(collection(db, 'pos_tickets'), where('date', '==', jourKey(date)));
+        const q2 = query(orgCollection('pos_tickets'), where('date', '==', jourKey(date)));
         const snap = await getDocs(q2);
         set({ ticketsDuJour: snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as TicketPOS[] });
       } catch (err) {
@@ -263,7 +263,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
     const finKey = jourKey(fin);
     try {
       const q = query(
-        collection(db, 'pos_tickets'),
+        orgCollection('pos_tickets'),
         where('date', '>=', debutKey),
         where('date', '<=', finKey)
       );
@@ -272,7 +272,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
     } catch (e) {
       // Repli sécurisé limité pour éviter de saturer le quota
       try {
-        const snap = await getDocs(query(collection(db, 'pos_tickets'), orderBy('date', 'desc'), limit(150)));
+        const snap = await getDocs(query(orgCollection('pos_tickets'), orderBy('date', 'desc'), limit(150)));
         return (snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as TicketPOS[])
           .filter(t => t.date >= debutKey && t.date <= finKey);
       } catch (err) {
@@ -331,7 +331,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
 
   getPremiereDateVente: async () => {
     try {
-      const q = query(collection(db, 'pos_tickets'), orderBy('date', 'asc'), limit(1));
+      const q = query(orgCollection('pos_tickets'), orderBy('date', 'asc'), limit(1));
       const snap = await getDocs(q);
       if (snap.empty) return null;
       const d = (snap.docs[0].data() as any).date;
@@ -392,7 +392,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
 
   getRetoursDeTicket: async (ticketOrigineId: string) => {
     try {
-      const q = query(collection(db, 'pos_tickets'), where('ticketOrigineId', '==', ticketOrigineId));
+      const q = query(orgCollection('pos_tickets'), where('ticketOrigineId', '==', ticketOrigineId));
       const snap = await getDocs(q);
       return (snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as TicketPOS[])
         .filter(t => t.type === 'retour');
@@ -410,7 +410,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
       // Lecture d'agrégation (1 lecture) au lieu de charger tous les tickets du jour
       let numero = 1;
       try {
-        const qCount = query(collection(db, 'pos_tickets'), where('date', '==', jourKey(date)));
+        const qCount = query(orgCollection('pos_tickets'), where('date', '==', jourKey(date)));
         const countSnap = await getCountFromServer(qCount);
         numero = (countSnap.data().count || 0) + 1;
       } catch {
@@ -419,7 +419,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
       }
 
       const sessionId = get().sessionActive?.id;
-      const ref = await addDoc(collection(db, 'pos_tickets'), {
+      const ref = await addDoc(orgCollection('pos_tickets'), {
         ...ticket,
         numero,
         createdAt: Timestamp.now(),
@@ -438,7 +438,7 @@ export const usePosStore = create<PosStore>((set, get) => ({
   },
 
   supprimerTicket: async (id: string) => {
-    await deleteDoc(doc(db, 'pos_tickets', id));
+    await deleteDoc(orgDoc('pos_tickets', id));
     set(state => ({ ticketsDuJour: state.ticketsDuJour.filter(t => t.id !== id) }));
   },
 }));

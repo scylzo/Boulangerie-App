@@ -1,8 +1,8 @@
+import { orgDoc } from '../firebase/orgCollection';
 import { create } from 'zustand';
 import toast from 'react-hot-toast';
 import {
     runTransaction,
-    doc,
     Timestamp,
     orderBy,
     limit
@@ -517,7 +517,7 @@ export const useStockStore = create<StockState>((set, get) => ({
         set({ isLoading: true });
         try {
             await runTransaction(db, async (transaction) => {
-                const mouvementRef = doc(db, 'mouvements', id);
+                const mouvementRef = orgDoc('mouvements', id);
                 const mouvementDoc = await transaction.get(mouvementRef);
                 if (!mouvementDoc.exists()) throw new Error("Mouvement introuvable");
 
@@ -531,7 +531,7 @@ export const useStockStore = create<StockState>((set, get) => ({
                 if (quantiteChange || typeChange || matiereChange) {
                     // Complexe : On annule l'ancien et on applique le nouveau
                     // 1. Annuler l'ancien sur l'ancienne matière
-                    const oldMatiereRef = doc(db, 'matieres', oldMouvement.matiereId);
+                    const oldMatiereRef = orgDoc('matieres', oldMouvement.matiereId);
                     const oldMatiereDoc = await transaction.get(oldMatiereRef);
 
                     if (oldMatiereDoc.exists()) {
@@ -580,7 +580,7 @@ export const useStockStore = create<StockState>((set, get) => ({
                         // L'ancien stock a déjà été prévu d'être update ci-dessus (stockRevert).
 
                         // Traitons la nouvelle matière
-                        const newMatRef = doc(db, 'matieres', newMatiereId);
+                        const newMatRef = orgDoc('matieres', newMatiereId);
                         const newMatDoc = await transaction.get(newMatRef);
 
                         if (newMatDoc.exists()) {

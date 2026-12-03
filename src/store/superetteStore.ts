@@ -1,11 +1,10 @@
+import { orgCollection, orgDoc } from '../firebase/orgCollection';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
-  collection,
   addDoc,
   updateDoc,
   deleteDoc,
-  doc,
   getDocs,
   query,
   where,
@@ -13,7 +12,7 @@ import {
   limit,
   Timestamp
 } from 'firebase/firestore';
-import { db, estEnModeSecours } from '../firebase/config';
+import { estEnModeSecours } from '../firebase/config';
 import type { ArticleSuperette, MouvementSuperette } from '../types/superette';
 
 export interface SuperetteWriteResult {
@@ -87,8 +86,8 @@ export const useSuperetteStore = create<SuperetteStore>()(
         set({ isLoading: true, error: null });
         try {
           const [artSnap, mvtSnap] = await Promise.all([
-            getDocs(collection(db, 'superette_articles')),
-            getDocs(query(collection(db, 'superette_mouvements'), orderBy('date', 'desc'), limit(250)))
+            getDocs(orgCollection('superette_articles')),
+            getDocs(query(orgCollection('superette_mouvements'), orderBy('date', 'desc'), limit(250)))
           ]);
 
           const articles: ArticleSuperette[] = artSnap.docs.map(d => {
@@ -150,7 +149,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
         try {
           const snap = await getDocs(
             query(
-              collection(db, 'superette_articles'),
+              orgCollection('superette_articles'),
               where('codeBarres', '==', normalized),
               limit(1)
             )
@@ -231,7 +230,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
         if (cleanArticle.marque) payload.marque = cleanArticle.marque;
         if (cleanArticle.conditionnement) payload.conditionnement = cleanArticle.conditionnement;
 
-        const docRef = await addDoc(collection(db, 'superette_articles'), payload);
+        const docRef = await addDoc(orgCollection('superette_articles'), payload);
         const nouveau: ArticleSuperette = {
           ...cleanArticle,
           id: docRef.id,
@@ -269,7 +268,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
             clean[k] = v;
           }
         });
-        await updateDoc(doc(db, 'superette_articles', id), clean);
+        await updateDoc(orgDoc('superette_articles', id), clean);
         set(state => ({
           articles: state.articles.map(a =>
             a.id === id
@@ -288,7 +287,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
       },
 
       supprimerArticle: async (id) => {
-        await deleteDoc(doc(db, 'superette_articles', id));
+        await deleteDoc(orgDoc('superette_articles', id));
         set(state => ({
           articles: state.articles.filter(a => a.id !== id)
         }));
@@ -325,8 +324,8 @@ export const useSuperetteStore = create<SuperetteStore>()(
         if (reference?.trim()) mvtPayload.reference = reference.trim();
 
         const [mvtRef] = await Promise.all([
-          addDoc(collection(db, 'superette_mouvements'), mvtPayload),
-          updateDoc(doc(db, 'superette_articles', articleId), {
+          addDoc(orgCollection('superette_mouvements'), mvtPayload),
+          updateDoc(orgDoc('superette_articles', articleId), {
             stockActuel: nouveauStock,
             prixAchat: nouveauPmp,
             updatedAt: Timestamp.fromDate(now),
@@ -378,8 +377,8 @@ export const useSuperetteStore = create<SuperetteStore>()(
         };
 
         const [mvtRef] = await Promise.all([
-          addDoc(collection(db, 'superette_mouvements'), mvtPayload),
-          updateDoc(doc(db, 'superette_articles', articleId), {
+          addDoc(orgCollection('superette_mouvements'), mvtPayload),
+          updateDoc(orgDoc('superette_articles', articleId), {
             stockActuel: nouveauStock,
             updatedAt: Timestamp.fromDate(now),
           })
@@ -429,7 +428,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
             createdAt: Timestamp.fromDate(now),
           };
 
-          const mvtRef = await addDoc(collection(db, 'superette_mouvements'), mvtPayload);
+          const mvtRef = await addDoc(orgCollection('superette_mouvements'), mvtPayload);
           nouveauxMvts.push({
             id: mvtRef.id,
             ...mvtPayload,
@@ -441,7 +440,7 @@ export const useSuperetteStore = create<SuperetteStore>()(
             const current = updatedStocks.has(art.id) ? updatedStocks.get(art.id)! : art.stockActuel;
             const nextStock = Math.max(0, Math.round((current - l.quantite) * 100) / 100);
             updatedStocks.set(art.id, nextStock);
-            await updateDoc(doc(db, 'superette_articles', art.id), {
+            await updateDoc(orgDoc('superette_articles', art.id), {
               stockActuel: nextStock,
               updatedAt: Timestamp.fromDate(now),
             });
