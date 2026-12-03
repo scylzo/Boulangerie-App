@@ -33,6 +33,8 @@ import {
   Pencil,
   AlertTriangle,
   UserPlus,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { auth, db, firebaseConfig } from './firebase';
 import {
@@ -70,6 +72,7 @@ export const App: React.FC = () => {
   // Login form
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
 
   // Data
@@ -101,6 +104,7 @@ export const App: React.FC = () => {
 
   // Create User modal (Firebase Auth + Firestore users/{uid})
   const [showUserModal, setShowUserModal] = useState(false);
+  const [showUserPassword, setShowUserPassword] = useState(false);
   const [savingUser, setSavingUser] = useState(false);
   const [userForm, setUserForm] = useState({
     email: '',
@@ -395,6 +399,7 @@ export const App: React.FC = () => {
   };
 
   const openNewUserModal = (presetOrgId?: string) => {
+    setShowUserPassword(false);
     setUserForm({
       email: '',
       password: '',
@@ -520,13 +525,23 @@ export const App: React.FC = () => {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1">Mot de passe</label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm outline-none focus:border-teal-400"
-              />
+              <div className="relative">
+                <input
+                  type={showLoginPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm outline-none focus:border-teal-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowLoginPassword((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white transition-colors"
+                  aria-label={showLoginPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                >
+                  {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
             <button
               type="submit"
@@ -1132,15 +1147,25 @@ export const App: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Mot de passe *</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={userForm.password}
-                    onChange={(e) => setUserForm((p) => ({ ...p, password: e.target.value }))}
-                    placeholder="Min. 6 caractères"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl outline-none focus:border-teal-500"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showUserPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={userForm.password}
+                      onChange={(e) => setUserForm((p) => ({ ...p, password: e.target.value }))}
+                      placeholder="Min. 6 caractères"
+                      className="w-full pl-3 pr-9 py-2 text-sm border border-slate-300 rounded-xl outline-none focus:border-teal-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowUserPassword((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 transition-colors"
+                      aria-label={showUserPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                    >
+                      {showUserPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Rôle</label>
