@@ -76,6 +76,7 @@ export const App: React.FC = () => {
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [users, setUsers] = useState<PlatformUser[]>([]);
   const [loading, setLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [activeTab, setActiveTab] = useState<'clients' | 'users'>('clients');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'tous' | OrganizationStatus>('tous');
@@ -206,6 +207,7 @@ export const App: React.FC = () => {
 
       setOrgs(loadedOrgs);
       setUsers(loadedUsers);
+      setHasLoaded(true);
     } catch (err) {
       console.error(err);
       notify('err', 'Erreur lors du chargement des clients Firestore.');
@@ -557,7 +559,7 @@ export const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            {!hasChezMina && (
+            {hasLoaded && !hasChezMina && (
               <button
                 onClick={initChezMina}
                 disabled={savingOrg}
