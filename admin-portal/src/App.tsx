@@ -170,13 +170,14 @@ export const App: React.FC = () => {
       const loadedUsers: PlatformUser[] = usersSnap.docs
         .map((d) => {
           const data = d.data();
+          const role = data.role || 'vendeuse';
           return {
             id: d.id,
             email: data.email || '',
             nom: data.nom || '',
             prenom: data.prenom || '',
-            role: data.role || 'vendeuse',
-            organizationId: data.organizationId || 'chez-mina',
+            role,
+            organizationId: role === 'super_admin' ? '' : (data.organizationId || 'chez-mina'),
             active: data.active !== false,
           };
         })
@@ -523,7 +524,9 @@ export const App: React.FC = () => {
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
             <p className="text-xs font-semibold text-slate-500 uppercase">Clients totaux</p>
             <p className="text-2xl font-extrabold text-slate-900 mt-1">{kpis.total}</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">{users.length} utilisateur(s) au total</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {users.filter((u) => u.role !== 'super_admin').length} utilisateur(s) clients
+            </p>
           </div>
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
             <p className="text-xs font-semibold text-slate-500 uppercase">Actifs / Essai</p>
@@ -728,20 +731,27 @@ export const App: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-4">
-                        <select
-                          value={u.organizationId}
-                          onChange={(e) => updateUserOrg(u.id, e.target.value)}
-                          className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800 outline-none focus:border-teal-500"
-                        >
-                          {!orgs.some((o) => o.id === u.organizationId) && (
-                            <option value={u.organizationId}>{u.organizationId}</option>
-                          )}
-                          {orgs.map((o) => (
-                            <option key={o.id} value={o.id}>
-                              {o.nom} ({o.id})
-                            </option>
-                          ))}
-                        </select>
+                        {u.role === 'super_admin' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-teal-300">
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            Plateforme (Super-Admin)
+                          </span>
+                        ) : (
+                          <select
+                            value={u.organizationId}
+                            onChange={(e) => updateUserOrg(u.id, e.target.value)}
+                            className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800 outline-none focus:border-teal-500"
+                          >
+                            {!orgs.some((o) => o.id === u.organizationId) && (
+                              <option value={u.organizationId}>{u.organizationId}</option>
+                            )}
+                            {orgs.map((o) => (
+                              <option key={o.id} value={o.id}>
+                                {o.nom} ({o.id})
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </td>
                     </tr>
                   ))}
