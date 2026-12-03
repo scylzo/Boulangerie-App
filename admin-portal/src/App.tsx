@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User as FirebaseUser } from 'firebase/auth';
+import { initializeApp, getApps } from 'firebase/app';
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+  type User as FirebaseUser
+} from 'firebase/auth';
 import {
   collection,
   doc,
@@ -24,8 +32,9 @@ import {
   X,
   Pencil,
   AlertTriangle,
+  UserPlus,
 } from 'lucide-react';
-import { auth, db } from './firebase';
+import { auth, db, firebaseConfig } from './firebase';
 import {
   MODULE_LABELS,
   PLAN_DEFAULT_MODULES,
@@ -88,6 +97,18 @@ export const App: React.FC = () => {
     notes: '',
   });
   const [savingOrg, setSavingOrg] = useState(false);
+
+  // Create User modal (Firebase Auth + Firestore users/{uid})
+  const [showUserModal, setShowUserModal] = useState(false);
+  const [savingUser, setSavingUser] = useState(false);
+  const [userForm, setUserForm] = useState({
+    email: '',
+    password: '',
+    nom: '',
+    prenom: '',
+    role: 'admin' as 'admin' | 'gestionnaire' | 'vendeuse' | 'boulanger' | 'livreur',
+    organizationId: '',
+  });
 
   const notify = (type: 'ok' | 'err', text: string) => {
     setFeedback({ type, text });
@@ -371,6 +392,70 @@ export const App: React.FC = () => {
     }
   };
 
+  const openNewUserModal = (presetOrgId?: string) => {
+    setUserForm({
+      email: '',
+      password: '',
+      nom: '',
+      prenom: '',
+      role: 'admin',
+      organizationId: presetOrgId || orgs[0]?.id || 'chez-mina',
+    });
+    setShowUserModal(true);
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userForm.email.trim() || userForm.password.length < 6 || !userForm.organizationId) {
+      notify('err', 'Renseignez un email valide, un mot de passe (min. 6 caractères) et une entreprise.');
+      return;
+    }
+    setSavingUser(true);
+    try {
+      // Instance secondaire pour créer le compte Auth sans déconnecter le super_admin
+      const secondaryApp =
+        getApps().find((a) => a.name === 'AdminPortalUserCreator') ||
+        initializeApp(firebaseConfig, 'AdminPortalUserCreator');
+      const secondaryAuth = getAuth(secondaryApp);
+
+      const cred = await createUserWithEmailAndPassword(
+        secondaryAuth,
+        userForm.email.trim(),
+        userForm.password
+      );
+      const newUid = cred.user.uid;
+      await signOut(secondaryAuth);
+
+      const now = Timestamp.fromDate(new Date());
+      await setDoc(doc(db, 'users', newUid), {
+        email: userForm.email.trim(),
+        nom: userForm.nom.trim(),
+        prenom: userForm.prenom.trim(),
+        role: userForm.role,
+        organizationId: userForm.organizationId,
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      notify('ok', `Compte ${userForm.email.trim()} créé et rattaché à « ${userForm.organizationId} ».`);
+      setShowUserModal(false);
+      await loadAll();
+    } catch (err: any) {
+      console.error(err);
+      const code = err?.code || '';
+      if (code === 'auth/email-already-in-use') {
+        notify('err', 'Cet email possède déjà un compte Firebase Auth.');
+      } else if (code === 'auth/weak-password') {
+        notify('err', 'Le mot de passe doit contenir au moins 6 caractères.');
+      } else {
+        notify('err', err?.message || 'Erreur lors de la création du compte.');
+      }
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
   const filteredOrgs = useMemo(() => {
     const q = search.trim().toLowerCase();
     return orgs.filter((o) => {
@@ -571,7 +656,7 @@ export const App: React.FC = () => {
               </button>
             </div>
 
-            {activeTab === 'clients' && (
+            {activeTab === 'clients' ? (
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={statusFilter}
@@ -594,6 +679,15 @@ export const App: React.FC = () => {
                   />
                 </div>
               </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openNewUserModal()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition-colors"
+              >
+                <UserPlus className="w-4 h-4" />
+                Créer un compte utilisateur
+              </button>
             )}
           </div>
 
@@ -671,6 +765,14 @@ export const App: React.FC = () => {
                         </div>
 
                         <div className="flex items-center gap-1.5 pl-2 border-l border-slate-200">
+                          <button
+                            type="button"
+                            onClick={() => openNewUserModal(org.id)}
+                            className="p-2 rounded-lg text-teal-600 hover:text-teal-800 hover:bg-teal-50"
+                            title="Créer un compte utilisateur pour ce client"
+                          >
+                            <UserPlus className="w-4 h-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => openEditOrg(org)}
@@ -946,6 +1048,128 @@ export const App: React.FC = () => {
                   className="px-4 py-2 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl disabled:opacity-50"
                 >
                   {savingOrg ? 'Enregistrement...' : editingOrg ? 'Mettre à jour' : 'Créer le client'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modale Création Compte Utilisateur (Auth + Firestore) */}
+      {showUserModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-teal-600" />
+                Créer un compte client
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowUserModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateUser} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Entreprise cliente *</label>
+                <select
+                  required
+                  value={userForm.organizationId}
+                  onChange={(e) => setUserForm((p) => ({ ...p, organizationId: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white outline-none focus:border-teal-500"
+                >
+                  {orgs.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.nom} ({o.id})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Prénom *</label>
+                  <input
+                    type="text"
+                    required
+                    value={userForm.prenom}
+                    onChange={(e) => setUserForm((p) => ({ ...p, prenom: e.target.value }))}
+                    placeholder="Ex : Moussa"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl outline-none focus:border-teal-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Nom *</label>
+                  <input
+                    type="text"
+                    required
+                    value={userForm.nom}
+                    onChange={(e) => setUserForm((p) => ({ ...p, nom: e.target.value }))}
+                    placeholder="Ex : Diop"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl outline-none focus:border-teal-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Email de connexion *</label>
+                <input
+                  type="email"
+                  required
+                  value={userForm.email}
+                  onChange={(e) => setUserForm((p) => ({ ...p, email: e.target.value }))}
+                  placeholder="gerant@superette.sn"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl outline-none focus:border-teal-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Mot de passe *</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={userForm.password}
+                    onChange={(e) => setUserForm((p) => ({ ...p, password: e.target.value }))}
+                    placeholder="Min. 6 caractères"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl outline-none focus:border-teal-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Rôle</label>
+                  <select
+                    value={userForm.role}
+                    onChange={(e) => setUserForm((p) => ({ ...p, role: e.target.value as any }))}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white outline-none focus:border-teal-500"
+                  >
+                    <option value="admin">Admin (Gérant)</option>
+                    <option value="gestionnaire">Gestionnaire</option>
+                    <option value="vendeuse">Vendeuse / Caissier</option>
+                    <option value="boulanger">Boulanger</option>
+                    <option value="livreur">Livreur</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowUserModal(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 border border-slate-200 rounded-xl"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingUser}
+                  className="px-4 py-2 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl disabled:opacity-50"
+                >
+                  {savingUser ? 'Création...' : 'Créer le compte'}
                 </button>
               </div>
             </form>
