@@ -121,16 +121,26 @@ export const GestionSuperette: React.FC = () => {
   }, [chargerDonnees]);
 
   // KPIs
-  const { nbActifs, nbFaibles, valeurStock } = useMemo(() => {
+  const { nbActifs, nbFaibles, valeurStock, valeurVentePotentielle, margePotentielle } = useMemo(() => {
     let actifs = 0;
     let faibles = 0;
-    let val = 0;
+    let valAchat = 0;
+    let valVente = 0;
     articles.forEach(a => {
       if (a.active) actifs++;
       if (a.active && a.stockMinimum > 0 && a.stockActuel <= a.stockMinimum) faibles++;
-      if (a.stockActuel > 0 && a.prixAchat > 0) val += a.stockActuel * a.prixAchat;
+      if (a.stockActuel > 0) {
+        if (a.prixAchat > 0) valAchat += a.stockActuel * a.prixAchat;
+        if (a.prixVente > 0) valVente += a.stockActuel * a.prixVente;
+      }
     });
-    return { nbActifs: actifs, nbFaibles: faibles, valeurStock: val };
+    return {
+      nbActifs: actifs,
+      nbFaibles: faibles,
+      valeurStock: valAchat,
+      valeurVentePotentielle: valVente,
+      margePotentielle: valVente - valAchat,
+    };
   }, [articles]);
 
   const articlesFiltres = useMemo(() => {
@@ -440,8 +450,8 @@ export const GestionSuperette: React.FC = () => {
         </div>
       </div>
 
-      {/* 3 Cartes KPI */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* 4 Cartes KPI */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-sand-200 shadow-card flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
             <Icon icon="mdi:package-variant-closed" className="w-6 h-6" />
@@ -473,9 +483,22 @@ export const GestionSuperette: React.FC = () => {
             <Icon icon="mdi:cash-multiple" className="w-6 h-6" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-sand-500 uppercase tracking-wide">Valeur Stock Supérette</p>
+            <p className="text-xs font-bold text-sand-500 uppercase tracking-wide">Valeur Stock (Achat)</p>
             <p className="text-xl font-black text-sand-900 mt-0.5 truncate">{formatCurrency(Math.round(valeurStock))}</p>
             <p className="text-[11px] text-sand-400 mt-0.5 truncate">Valorisée au prix d&apos;achat</p>
+          </div>
+        </div>
+
+        <div className="bg-white p-5 rounded-2xl border border-emerald-200/80 shadow-card flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+            <Icon icon="mdi:trending-up" className="w-6 h-6" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-sand-500 uppercase tracking-wide">Valeur Espérée (Vente)</p>
+            <p className="text-xl font-black text-emerald-700 mt-0.5 truncate">{formatCurrency(Math.round(valeurVentePotentielle))}</p>
+            <p className="text-[11px] text-emerald-700/80 font-medium mt-0.5 truncate">
+              Marge potentielle : {margePotentielle >= 0 ? '+' : ''}{formatCurrency(Math.round(margePotentielle))}
+            </p>
           </div>
         </div>
       </div>
