@@ -664,27 +664,57 @@ export const useFacturationStore = create<FacturationStore>()(
           const allCommandes: CommandeClient[] = [];
 
           // a. Extraire depuis la collection productionPrograms de Firestore
+          // Déduplication stricte par jour (YYYY-MM-DD) pour éviter de doubler les quantités
+          // s'il existe 2 documents productionPrograms pour une même date (ex: brouillon + validé).
           try {
             const progSnap = await getDocs(query(orgCollection('productionPrograms')));
+            const bestProgByDay = new Map<string, { id: string; data: any; dateProd: Date; score: number; updatedMs: number }>();
+
+            const getProgScore = (statut?: string) => {
+              switch (statut) {
+                case 'cloture':
+                case 'termine': return 4;
+                case 'valide':
+                case 'en_cours': return 3;
+                case 'envoye': return 2;
+                default: return 1;
+              }
+            };
+
             for (const docSnap of progSnap.docs) {
               const data = docSnap.data();
               const dateProd = data.dateProduction?.toDate ? data.dateProduction.toDate() : new Date(data.dateProduction);
+              if (isNaN(dateProd.getTime())) continue;
               if (dateProd >= dateDebut && (!dateFin || dateProd <= dateFin)) {
-                const cmds = (data.commandesClients || []).filter((c: any) => c.clientId === clientId && c.statut !== 'annulee');
-                cmds.forEach((c: any) => {
-                  allCommandes.push({
-                    ...c,
-                    id: c.id || `${docSnap.id}_${c.clientId}`,
-                    dateLivraison: c.dateLivraison?.toDate ? c.dateLivraison.toDate() : (c.dateLivraison ? new Date(c.dateLivraison) : dateProd)
-                  });
-                });
+                const dayKey = dateProd.toISOString().split('T')[0];
+                const score = getProgScore(data.statut);
+                const updatedRaw = data.updatedAt?.toDate ? data.updatedAt.toDate() : (data.updatedAt ? new Date(data.updatedAt) : dateProd);
+                const updatedMs = isNaN(updatedRaw.getTime()) ? 0 : updatedRaw.getTime();
+                const hasClientCmd = (data.commandesClients || []).some((c: any) => c.clientId === clientId && c.statut !== 'annulee');
+                if (!hasClientCmd) continue;
+
+                const prev = bestProgByDay.get(dayKey);
+                if (!prev || score > prev.score || (score === prev.score && updatedMs >= prev.updatedMs)) {
+                  bestProgByDay.set(dayKey, { id: docSnap.id, data, dateProd, score, updatedMs });
+                }
               }
+            }
+
+            for (const { id: progId, data, dateProd } of bestProgByDay.values()) {
+              const cmds = (data.commandesClients || []).filter((c: any) => c.clientId === clientId && c.statut !== 'annulee');
+              cmds.forEach((c: any) => {
+                allCommandes.push({
+                  ...c,
+                  id: c.id || `${progId}_${c.clientId}`,
+                  dateLivraison: c.dateLivraison?.toDate ? c.dateLivraison.toDate() : (c.dateLivraison ? new Date(c.dateLivraison) : dateProd)
+                });
+              });
             }
           } catch (e) {
             console.warn('Erreur lecture productionPrograms Firestore:', e);
           }
 
-          // b. Fusionner avec le programme en mémoire (ex: modifications en cours dans Programme de Production)
+          // b. Fusionner avec le programme en mémoire (remplacement par ID ou par jour pour ne jamais doubler)
           try {
             const { useProductionStore } = await import('./productionStore');
             const inMemoryCmds = useProductionStore.getState().commandesClients || [];
@@ -694,7 +724,10 @@ export const useFacturationStore = create<FacturationStore>()(
               return d >= dateDebut && (!dateFin || d <= dateFin);
             });
             for (const memCmd of inMemoryFiltered) {
-              const existingIdx = allCommandes.findIndex(c => c.id === memCmd.id);
+              const memDay = new Date(memCmd.dateLivraison).toISOString().split('T')[0];
+              const existingIdx = allCommandes.findIndex(
+                c => c.id === memCmd.id || new Date(c.dateLivraison).toISOString().split('T')[0] === memDay
+              );
               if (existingIdx >= 0) {
                 allCommandes[existingIdx] = memCmd;
               } else {

@@ -78,6 +78,18 @@ export const FactureDetailsModal: React.FC<FactureDetailsModalProps> = ({
     setNouveauTauxTVA('');
   };
 
+  const formatDateFR = (val: any): string => {
+    if (!val) return '—';
+    const d = val instanceof Date
+      ? val
+      : typeof val?.toDate === 'function'
+        ? val.toDate()
+        : typeof val?.seconds === 'number'
+          ? new Date(val.seconds * 1000)
+          : new Date(val);
+    return isNaN(d.getTime()) ? '—' : d.toLocaleDateString('fr-FR');
+  };
+
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Facture ${facture.numeroFacture}`} size="lg">
       <div className="space-y-6">
@@ -90,10 +102,10 @@ export const FactureDetailsModal: React.FC<FactureDetailsModalProps> = ({
                 {facture.numeroFacture}
               </h3>
               <p className="text-sm text-sand-600 mt-1">
-                Date de livraison : {facture.dateLivraison.toLocaleDateString('fr-FR')}
+                Date de livraison : {formatDateFR(facture.dateLivraison)}
               </p>
               <p className="text-sm text-sand-600">
-                Date de facturation : {facture.dateFacture.toLocaleDateString('fr-FR')}
+                Date de facturation : {formatDateFR(facture.dateFacture)}
               </p>
             </div>
             <div className="text-right">
@@ -224,14 +236,14 @@ export const FactureDetailsModal: React.FC<FactureDetailsModalProps> = ({
               {facture.validatedAt && (
                 <div>
                   <span className="font-medium text-sand-700">Validée le : </span>
-                  <span className="text-sand-900">{facture.validatedAt.toLocaleDateString('fr-FR')}</span>
+                  <span className="text-sand-900">{formatDateFR(facture.validatedAt)}</span>
                 </div>
               )}
               {facture.paidAt && (
                 <>
                   <div>
                     <span className="font-medium text-sand-700">Payée le : </span>
-                    <span className="text-sand-900">{facture.paidAt.toLocaleDateString('fr-FR')}</span>
+                    <span className="text-sand-900">{formatDateFR(facture.paidAt)}</span>
                   </div>
                   {facture.modePaiement && (
                     <div>
