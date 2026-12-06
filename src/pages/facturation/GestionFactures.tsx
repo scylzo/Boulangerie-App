@@ -600,10 +600,11 @@ export const GestionFactures: React.FC = () => {
       {/* Filters & Content */}
       <div className="bg-white rounded-xl shadow-sm border border-sand-200 overflow-hidden">
         <div className="border-b border-sand-200 px-4 sm:px-6 py-3 sm:py-4">
-          <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 sm:gap-4">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4 min-w-0 flex-1">
+          <div className="flex flex-col gap-3">
+            {/* Ligne 1 : Client + Résumé de sélection */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <h2 className="text-base sm:text-lg font-semibold text-sand-900 flex items-center gap-2 mb-1 truncate">
+                <h2 className="text-base sm:text-lg font-semibold text-sand-900 flex items-center gap-2 mb-0.5 truncate">
                   <Icon icon="mdi:account-details" className="text-sand-900 shrink-0" />
                   <span className="truncate">{selectedClient?.nom}</span>
                 </h2>
@@ -612,64 +613,67 @@ export const GestionFactures: React.FC = () => {
 
               {/* Somme sélectionnée */}
               {selectedInvoiceIds.length > 0 && (
-                <div className="bg-sand-100 border border-sand-200 px-3 sm:px-4 py-2 rounded-lg flex items-center gap-2 sm:gap-3 animate-in fade-in zoom-in duration-200 w-full sm:w-auto">
-                  <span className="text-sand-700 font-medium text-xs sm:text-sm truncate">{selectedInvoiceIds.length} sélectionnée(s)</span>
-                  <div className="h-4 w-px bg-sand-300"></div>
-                  <span className="text-sand-900 font-semibold text-sm sm:text-base truncate">Total: {formatCurrency(totalSelectedAmount)}</span>
+                <div className="bg-sand-100 border border-sand-200 px-3 sm:px-4 py-2 rounded-lg flex flex-wrap items-center gap-2 sm:gap-3 animate-in fade-in zoom-in duration-200 shrink-0 max-w-full">
+                  <span className="text-sand-700 font-medium text-xs sm:text-sm whitespace-nowrap">{selectedInvoiceIds.length} sélectionnée(s)</span>
+                  <div className="h-4 w-px bg-sand-300 shrink-0"></div>
+                  <span className="text-sand-900 font-semibold text-sm sm:text-base whitespace-nowrap">Total : {formatCurrency(totalSelectedAmount)}</span>
                 </div>
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 w-full lg:w-auto">
-              <Button
-                onClick={() => selectedClient && handleGenererFacturesClient(selectedClient.id)}
-                isLoading={selectedClient ? generatingClientId === selectedClient.id : false}
-                className="bg-sand-900 text-white hover:bg-sand-800 h-9 text-xs sm:text-sm w-full sm:w-auto"
-                size="sm"
-              >
-                <Icon icon="mdi:refresh-auto" className="text-base sm:text-lg mr-2" />
-                <span className="truncate">Générer Factures</span>
-              </Button>
+            {/* Ligne 2 : Boutons d'actions + Filtre statut (sans chevauchement) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  onClick={() => selectedClient && handleGenererFacturesClient(selectedClient.id)}
+                  isLoading={selectedClient ? generatingClientId === selectedClient.id : false}
+                  className="bg-sand-900 text-white hover:bg-sand-800 h-9 text-xs sm:text-sm whitespace-nowrap shrink-0"
+                  size="sm"
+                >
+                  <Icon icon="mdi:refresh-auto" className="text-base sm:text-lg mr-1.5 shrink-0" />
+                  <span>Générer Factures</span>
+                </Button>
 
-              <Button
-                onClick={() => {
-                  setReleveType('impayes');
-                  setShowReleveModal(true);
-                }}
-                variant="outline"
-                className="border-sand-300 text-danger-700 hover:bg-danger-50 h-9 text-xs sm:text-sm w-full sm:w-auto"
-                size="sm"
-              >
-                <Icon icon="mdi:printer-eye" className="text-base sm:text-lg mr-2" />
-                <span className="truncate">Relevé Impayés</span>
-              </Button>
+                <Button
+                  onClick={() => {
+                    setReleveType('impayes');
+                    setShowReleveModal(true);
+                  }}
+                  variant="outline"
+                  className="border-sand-300 text-danger-700 hover:bg-danger-50 h-9 text-xs sm:text-sm whitespace-nowrap shrink-0"
+                  size="sm"
+                >
+                  <Icon icon="mdi:printer-eye" className="text-base sm:text-lg mr-1.5 shrink-0" />
+                  <span>Relevé Impayés</span>
+                </Button>
 
-              <Button
-                onClick={() => {
-                  setReleveType('payees');
-                  setShowReleveModal(true);
-                }}
-                variant="outline"
-                className="border-success-100 text-success-700 hover:bg-success-50 h-9 text-xs sm:text-sm w-full sm:w-auto"
-                size="sm"
-              >
-                <Icon icon="mdi:printer-check" className="text-base sm:text-lg mr-2" />
-                <span className="truncate">Relevé Payés</span>
-              </Button>
+                <Button
+                  onClick={() => {
+                    setReleveType('payees');
+                    setShowReleveModal(true);
+                  }}
+                  variant="outline"
+                  className="border-success-100 text-success-700 hover:bg-success-50 h-9 text-xs sm:text-sm whitespace-nowrap shrink-0"
+                  size="sm"
+                >
+                  <Icon icon="mdi:printer-check" className="text-base sm:text-lg mr-1.5 shrink-0" />
+                  <span>Relevé Payés</span>
+                </Button>
 
-              <Button
-                onClick={() => {
-                  setShowVersementsModal(true);
-                }}
-                variant="outline"
-                className="border-blue-100 text-blue-700 hover:bg-blue-50 h-9 text-xs sm:text-sm w-full sm:w-auto"
-                size="sm"
-              >
-                <Icon icon="mdi:cash-multiple" className="text-base sm:text-lg mr-2" />
-                <span className="truncate">Relevé Versements</span>
-              </Button>
+                <Button
+                  onClick={() => {
+                    setShowVersementsModal(true);
+                  }}
+                  variant="outline"
+                  className="border-blue-100 text-blue-700 hover:bg-blue-50 h-9 text-xs sm:text-sm whitespace-nowrap shrink-0"
+                  size="sm"
+                >
+                  <Icon icon="mdi:cash-multiple" className="text-base sm:text-lg mr-1.5 shrink-0" />
+                  <span>Relevé Versements</span>
+                </Button>
+              </div>
 
-              <div className="flex bg-sand-100 p-1 rounded-lg w-full sm:w-auto">
+              <div className="flex bg-sand-100 p-1 rounded-lg w-full sm:w-auto shrink-0">
                 <button
                   onClick={() => setFiltreStatut('tous')}
                   className={`flex-1 sm:flex-none px-3 sm:px-4 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-all ${filtreStatut === 'tous' ? 'bg-white text-sand-900 shadow-sm' : 'text-sand-500 hover:text-sand-900'}`}
