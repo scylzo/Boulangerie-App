@@ -188,7 +188,7 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
               className="w-full p-2 border border-sand-200 rounded-lg text-xs bg-white text-sand-700 outline-none focus:ring-1 focus:ring-sand-900"
             >
               {CATEGORIES.map(cat => (
-                <option key={cat} value={cat}>Toutes les options : {cat}</option>
+                <option key={cat} value={cat}>{cat}</option>
               ))}
             </select>
           </div>
