@@ -4,7 +4,7 @@ import { useStockStore } from '../../store/stockStore';
 import { useAuthStore } from '../../store';
 import { useOrganizationStore } from '../../store/organizationStore';
 import type { CategorieDepense, Depense, ActiviteDepense, MoyenPaiementDepense } from '../../types/depense';
-import { X, Plus, Loader2, Save, ChevronDown, ChevronUp, Fuel, Users, Zap, Droplet, Wrench, Snowflake, Egg, Package } from 'lucide-react';
+import { X, Plus, Loader2, Save, ChevronDown, ChevronUp, Fuel, Users, Zap, Droplet, Wrench, Snowflake, Egg, Package, Truck, Bike } from 'lucide-react';
 
 interface DepenseFormProps {
   onDesc: () => void;
@@ -157,7 +157,10 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 mb-2">
               {QUICK_CATEGORIES.map(cat => {
-                const isSelected = formData.categorie === cat.id;
+                const isCarburantBtn = cat.id === 'Carburant Véhicule';
+                const isCarburantActif =
+                  formData.categorie === 'Carburant Véhicule' || formData.categorie === 'Carburant Moto';
+                const isSelected = isCarburantBtn ? isCarburantActif : formData.categorie === cat.id;
                 return (
                   <button
                     key={cat.id}
@@ -165,7 +168,7 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
                     onClick={() => {
                       setFormData(prev => ({
                         ...prev,
-                        categorie: cat.id
+                        categorie: isCarburantBtn && isCarburantActif ? prev.categorie : cat.id
                       }));
                     }}
                     className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium border transition-all text-left ${
@@ -180,6 +183,36 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
                 );
               })}
             </div>
+
+            {/* Sous-choix explicite Véhicule / Moto dès que Carburant est sélectionné */}
+            {(formData.categorie === 'Carburant Véhicule' || formData.categorie === 'Carburant Moto') && (
+              <div className="grid grid-cols-2 gap-1.5 mb-2 p-1.5 rounded-xl bg-sand-100/80 border border-sand-200">
+                <button
+                  type="button"
+                  onClick={() => setFormData(prev => ({ ...prev, categorie: 'Carburant Véhicule' }))}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-all ${
+                    formData.categorie === 'Carburant Véhicule'
+                      ? 'bg-terracotta-600 text-white shadow-xs'
+                      : 'bg-white text-sand-700 hover:bg-sand-50 border border-sand-200'
+                  }`}
+                >
+                  <Truck size={14} />
+                  <span>Carburant Véhicule</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormData(prev => ({ ...prev, categorie: 'Carburant Moto' }))}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-all ${
+                    formData.categorie === 'Carburant Moto'
+                      ? 'bg-terracotta-600 text-white shadow-xs'
+                      : 'bg-white text-sand-700 hover:bg-sand-50 border border-sand-200'
+                  }`}
+                >
+                  <Bike size={14} />
+                  <span>Carburant Moto</span>
+                </button>
+              </div>
+            )}
 
             {/* Sélecteur complet si catégorie rare */}
             <select
