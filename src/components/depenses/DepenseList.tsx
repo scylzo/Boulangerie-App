@@ -128,7 +128,15 @@ export const DepenseList: React.FC<DepenseListProps> = ({ onEdit, onDeleteStock,
                       {depense.moyenPaiement && (
                         <span className="inline-flex items-center text-[11px] text-sand-600 bg-sand-100 px-2 py-0.5 rounded font-medium">
                           <CreditCard size={11} className="mr-1 text-sand-500" />
-                          {depense.moyenPaiement === 'Especes' ? 'Espèces' : depense.moyenPaiement === 'Cheque' ? 'Chèque' : depense.moyenPaiement}
+                          {depense.moyenPaiement === 'Especes'
+                            ? 'Espèces'
+                            : depense.moyenPaiement === 'Cheque'
+                              ? 'Chèque'
+                              : depense.moyenPaiement === 'OM'
+                                ? 'OM'
+                                : depense.moyenPaiement === 'Mobile Money'
+                                  ? 'Wave / OM'
+                                  : depense.moyenPaiement}
                         </span>
                       )}
                       {depense.fournisseur && (

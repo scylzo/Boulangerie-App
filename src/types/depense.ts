@@ -15,6 +15,8 @@ export type CategorieDepense =
 
 export type ActiviteDepense = 'boulangerie' | 'superette' | 'commun';
 
+export type MoyenPaiementDepense = 'Especes' | 'Wave' | 'OM' | 'Mobile Money' | 'Virement' | 'Cheque';
+
 export interface Depense {
     id: string;
     date: Date;
@@ -24,7 +26,7 @@ export interface Depense {
     description: string;
     intrant?: string; // Nom de l'intrant spécifique (ex: Farine, Levure, Huile, etc.)
     fournisseur?: string; // Nom du fournisseur ou station service
-    moyenPaiement?: 'Especes' | 'Mobile Money' | 'Virement' | 'Cheque';
+    moyenPaiement?: MoyenPaiementDepense;
     userId: string; // Autheur de la saisie
     dateDebutUsage?: Date; // Pour les dépenses sur une période (ex: Loyer, Carburant)
     dateFinUsage?: Date;   // Pour les dépenses sur une période

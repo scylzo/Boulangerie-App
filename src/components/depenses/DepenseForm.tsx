@@ -3,7 +3,7 @@ import { useDepenseStore } from '../../store/depenseStore';
 import { useStockStore } from '../../store/stockStore';
 import { useAuthStore } from '../../store';
 import { useOrganizationStore } from '../../store/organizationStore';
-import type { CategorieDepense, Depense, ActiviteDepense } from '../../types/depense';
+import type { CategorieDepense, Depense, ActiviteDepense, MoyenPaiementDepense } from '../../types/depense';
 import { X, Plus, Loader2, Save, ChevronDown, ChevronUp, Fuel, Users, Zap, Droplet, Wrench, Snowflake, Egg, Package } from 'lucide-react';
 
 interface DepenseFormProps {
@@ -58,7 +58,7 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
     categorie: (initialData?.categorie && initialData.categorie !== 'Intrants' ? initialData.categorie : 'Carburant Véhicule') as CategorieDepense,
     activite: (initialData?.activite || defaultActivite) as ActiviteDepense,
     montant: initialData?.montant ? initialData.montant.toString() : '',
-    moyenPaiement: initialData?.moyenPaiement || ('Especes' as 'Especes' | 'Mobile Money' | 'Virement' | 'Cheque'),
+    moyenPaiement: (initialData?.moyenPaiement || 'Especes') as MoyenPaiementDepense,
     description: initialData?.description || '',
     fournisseur: initialData?.fournisseur || '',
     date: initialData ? new Date(initialData.date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
@@ -231,16 +231,17 @@ export const DepenseForm: React.FC<DepenseFormProps> = ({ onDesc, initialData })
             <label className="block text-xs font-semibold text-sand-600 uppercase tracking-wider mb-1.5">
               Origine du paiement
             </label>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { id: 'Especes', label: '💵 Espèces (Caisse)' },
-                { id: 'Mobile Money', label: '📱 Wave / OM' },
-                { id: 'Cheque', label: '🏦 Virement / Chèque' }
-              ].map(mode => (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {([
+                { id: 'Especes' as const, label: '💵 Espèces' },
+                { id: 'Wave' as const, label: '📱 Wave' },
+                { id: 'OM' as const, label: '📲 Orange Money (OM)' },
+                { id: 'Cheque' as const, label: '🏦 Virement / Chèque' }
+              ]).map(mode => (
                 <button
                   key={mode.id}
                   type="button"
-                  onClick={() => setFormData({ ...formData, moyenPaiement: mode.id as any })}
+                  onClick={() => setFormData({ ...formData, moyenPaiement: mode.id })}
                   className={`py-2 px-2 text-xs rounded-xl font-medium border transition-colors text-center ${
                     formData.moyenPaiement === mode.id
                       ? 'bg-sand-900 text-white border-sand-900 shadow-sm'
